@@ -1,0 +1,60 @@
+const express = require("express");
+const cors = require("cors");
+require("dotenv").config();
+
+const authRoutes = require("./routes/auth");
+const chatRoutes = require("./routes/chat");
+const quizRoutes = require("./routes/quiz");
+const notesRoutes = require("./routes/notes");
+const pool = require("./config/db");
+const supabase = require("./config/supabase");
+const studentStore = require("./config/studentStore");
+
+const app = express();
+
+app.use(cors({
+  origin: ["http://localhost:5173", "http://localhost:5174"]
+}));
+
+app.use(express.json());
+
+app.get("/", (req, res) => {
+  res.json({
+    message: "Welcome to EduBot AI Backend!"
+  });
+});
+
+app.get("/api/health", async (req, res) => {
+  let mysqlStatus = "disconnected";
+  try {
+    await pool.query("SELECT 1");
+    mysqlStatus = "connected";
+  } catch {
+    mysqlStatus = "disconnected";
+  }
+
+  let supabaseStatus = "not configured";
+  if (supabase) {
+    const ready = await studentStore.useSupabase();
+    supabaseStatus = ready
+      ? "connected (tables ready)"
+      : "reachable (run backend/supabase_schema.sql in Supabase SQL Editor)";
+  }
+
+  res.json({
+    status: "ok",
+    mysql: mysqlStatus,
+    supabase: supabaseStatus
+  });
+});
+
+app.use("/api/auth", authRoutes);
+app.use("/api/chat", chatRoutes);
+app.use("/api/quiz", quizRoutes);
+app.use("/api/notes", notesRoutes);
+
+const PORT = process.env.PORT || 5000;
+
+app.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
+});
