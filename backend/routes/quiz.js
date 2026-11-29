@@ -234,7 +234,7 @@ router.get("/", async (req, res) => {
 });
 
 router.post("/generate", async (req, res) => {
-  const { topic, difficulty = "medium", count = 5 } = req.body;
+  const { topic, difficulty = "medium", count = 5, language = "english" } = req.body;
 
   if (!topic || !topic.trim()) {
     return res.status(400).json({ error: "Please provide a quiz topic." });
@@ -248,9 +248,10 @@ router.post("/generate", async (req, res) => {
     return res.json({
       topic,
       difficulty,
+      language,
       source: "practice-bank",
       notice:
-        "Generated from the built-in practice bank. Add GEMINI_API_KEY in backend/.env for custom AI-generated questions on any topic.",
+        "Generated from the built-in practice bank. Add GEMINI_API_KEY in backend/.env for custom multilingual AI-generated questions.",
       questions
     });
   }
@@ -259,17 +260,25 @@ router.post("/generate", async (req, res) => {
     const { GoogleGenAI } = await import("@google/genai");
     const ai = new GoogleGenAI({ apiKey });
 
+    const langInstruction =
+      language === "kannada"
+        ? "Write the questions, options, and explanations in Kannada (ಕನ್ನಡ) while keeping code syntax in English."
+        : language === "hindi"
+        ? "Write the questions, options, and explanations in Hindi (हिन्दी) while keeping code syntax in English."
+        : "Write in clear English.";
+
     const response = await ai.models.generateContent({
       model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
       contents: `
         Generate ${safeCount} multiple-choice practice questions on "${topic}" at "${difficulty}" difficulty.
+        ${langInstruction}
         Return ONLY a valid JSON array of objects with fields:
         "question" (string), "options" (array of 4 strings), "answerIndex" (number 0-3), "explanation" (string).
       `
     });
 
     const questions = extractQuestionsJson(response.text || "");
-    return res.json({ topic, difficulty, source: "gemini", questions });
+    return res.json({ topic, difficulty, language, source: "gemini", questions });
   } catch (error) {
     console.error("Quiz generation error (falling back to practice bank):", error);
     const questions = buildFallbackQuestions(topic, difficulty, safeCount);

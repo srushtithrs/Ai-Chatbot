@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS students (
     phone VARCHAR(20) UNIQUE,
     password VARCHAR(255),
     auth_provider VARCHAR(30) DEFAULT 'local',
+    preferred_language VARCHAR(20) DEFAULT 'english',
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -48,8 +49,36 @@ CREATE TABLE IF NOT EXISTS study_tasks (
     student_id BIGINT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
     task_name VARCHAR(200) NOT NULL,
     subject VARCHAR(100),
+    topic VARCHAR(200),
     due_date DATE,
-    completed BOOLEAN DEFAULT FALSE
+    scheduled_time VARCHAR(20),
+    duration_minutes INT DEFAULT 30,
+    priority VARCHAR(20) DEFAULT 'medium',
+    completed BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS learning_history (
+    history_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    student_id BIGINT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+    subject VARCHAR(100) NOT NULL,
+    topic VARCHAR(200) NOT NULL,
+    study_duration INT DEFAULT 30,
+    quiz_score NUMERIC(5,2),
+    status VARCHAR(30) DEFAULT 'completed',
+    difficulty VARCHAR(20) DEFAULT 'intermediate',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS topic_performance (
+    perf_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    student_id BIGINT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+    subject VARCHAR(100) NOT NULL,
+    topic VARCHAR(200) NOT NULL,
+    total_attempts INT DEFAULT 1,
+    average_score NUMERIC(5,2) NOT NULL,
+    last_studied TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE (student_id, subject, topic)
 );
 
 -- Demo student account (password: Password@123)

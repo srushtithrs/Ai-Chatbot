@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { generateQuiz } from "../services/api";
+import { addLearningHistory, generateQuiz } from "../services/api";
+import { getSavedLanguage, LANGUAGE_OPTIONS } from "../data/languages";
 
 const SAMPLE_TOPICS = [
   "Python Loops",
@@ -11,6 +12,10 @@ const SAMPLE_TOPICS = [
 function Quiz() {
   const [topic, setTopic] = useState("");
   const [difficulty, setDifficulty] = useState("medium");
+  const [language, setLanguage] = useState(() => {
+    const saved = getSavedLanguage();
+    return saved === "auto" ? "english" : saved;
+  });
   const [questions, setQuestions] = useState([]);
   const [answers, setAnswers] = useState({});
   const [submitted, setSubmitted] = useState(false);
@@ -32,7 +37,7 @@ function Quiz() {
     setAnswers({});
 
     try {
-      const data = await generateQuiz(cleanTopic, difficulty, 5);
+      const data = await generateQuiz(cleanTopic, difficulty, 5, language);
       setQuestions(data.questions || []);
       if (data.notice) {
         setNotice(data.notice);
@@ -53,6 +58,27 @@ function Quiz() {
     (total, q, idx) => (answers[idx] === q.answerIndex ? total + 1 : total),
     0
   );
+
+  const handleSubmitQuiz = async () => {
+    setSubmitted(true);
+    if (!localStorage.getItem("edubot_token") || questions.length === 0) return;
+
+    const pct = Math.round((score / questions.length) * 100);
+    const cleanTopic = topic.trim() || "General Practice";
+    try {
+      await addLearningHistory({
+        subject: cleanTopic,
+        topic: cleanTopic,
+        study_duration: 10,
+        quiz_score: pct,
+        status: pct < 50 ? "needs_revision" : "completed",
+        difficulty: difficulty === "easy" ? "beginner" : difficulty === "hard" ? "advanced" : "intermediate"
+      });
+      setNotice(`Saved quiz score (${pct}%) to AI Learning Memory.`);
+    } catch {
+      // Ignore background save error so quiz results still display
+    }
+  };
 
   return (
     <div className="page-container">
@@ -90,6 +116,13 @@ function Quiz() {
           <option value="easy">Easy</option>
           <option value="medium">Medium</option>
           <option value="hard">Hard</option>
+        </select>
+        <select value={language} onChange={(e) => setLanguage(e.target.value)}>
+          {LANGUAGE_OPTIONS.filter((l) => l.id !== "auto").map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.label}
+            </option>
+          ))}
         </select>
         <button type="submit" className="btn-primary" disabled={loading}>
           {loading ? "Creating Quiz..." : "Generate Quiz"}
@@ -134,7 +167,7 @@ function Quiz() {
           {!submitted ? (
             <button
               className="btn-primary"
-              onClick={() => setSubmitted(true)}
+              onClick={handleSubmitQuiz}
             >
               Submit Answers
             </button>

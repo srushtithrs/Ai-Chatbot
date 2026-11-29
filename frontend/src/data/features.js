@@ -1,4 +1,5 @@
 import {
+  Brain,
   Briefcase,
   Calculator,
   Calendar,
@@ -6,6 +7,7 @@ import {
   Code2,
   FilePenLine,
   FileText,
+  Languages,
   Layers,
   MessageSquare,
   TrendingUp
@@ -24,7 +26,7 @@ export const FEATURE_ITEMS = [
     avgMinutes: 18,
     to: "/chatbot",
     icon: MessageSquare,
-    colorClass: "tile-blue",
+    colorClass: "tile-deepblue",
     category: "AI Tutors"
   },
   {
@@ -40,6 +42,21 @@ export const FEATURE_ITEMS = [
     to: "/pdf-assistant",
     icon: FileText,
     colorClass: "tile-indigo",
+    category: "AI Tutors"
+  },
+  {
+    title: "AI Translator",
+    subtitle: "English ↔ ಕನ್ನಡ & हिन्दी",
+    description: "Translate study notes and answers across English, Kannada, and Hindi while preserving code and formulas.",
+    bestTip: "Use the technical terminology table below the translator to learn native meanings of CS terms.",
+    examplePrompt: "Translate DBMS notes into Kannada",
+    badge: "New",
+    recommendedFor: "Multilingual",
+    sessions: 13,
+    avgMinutes: 10,
+    to: "/translate",
+    icon: Languages,
+    colorClass: "tile-cyan",
     category: "AI Tutors"
   },
   {
@@ -99,7 +116,7 @@ export const FEATURE_ITEMS = [
     avgMinutes: 16,
     to: "/maths-solver",
     icon: Calculator,
-    colorClass: "tile-cyan",
+    colorClass: "tile-lime",
     category: "Practice"
   },
   {
@@ -116,6 +133,21 @@ export const FEATURE_ITEMS = [
     icon: Layers,
     colorClass: "tile-pink",
     category: "Practice"
+  },
+  {
+    title: "AI Learning Memory",
+    subtitle: "Weak topics & smart planner",
+    description: "Tracks studied topics, detects weak areas below 50%, manages tasks, and generates real DB analytics.",
+    bestTip: "Log each study session or finish a quiz so AI Learning Memory can recommend what to revise next.",
+    examplePrompt: "Analyze my weak topics and build a 60-minute plan",
+    badge: "Memory",
+    recommendedFor: "Smart Study",
+    sessions: 17,
+    avgMinutes: 12,
+    to: "/learning-memory",
+    icon: Brain,
+    colorClass: "tile-violet",
+    category: "Study"
   },
   {
     title: "Study Planner",
@@ -159,7 +191,7 @@ export const FEATURE_ITEMS = [
     avgMinutes: 15,
     to: "/career-guidance",
     icon: Briefcase,
-    colorClass: "tile-violet",
+    colorClass: "tile-emerald",
     category: "Practice"
   }
 ];

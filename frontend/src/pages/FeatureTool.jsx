@@ -1,14 +1,16 @@
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { sendMessage } from "../services/api";
+import { getSavedLanguage, LANGUAGE_OPTIONS } from "../data/languages";
 import { Sparkles } from "lucide-react";
 
 const TOOL_CONFIG = {
   pdf: {
     title: "PDF Assistant",
-    subtitle: "Paste text or upload a .txt/.pdf summary prompt to analyze study material.",
+    subtitle: "Paste text or upload a .txt/.pdf summary prompt in English, Kannada, or Hindi.",
     placeholder: "Paste chapter text or ask a question about your PDF...",
-    mode: "detailed",
+    mode: "research",
+    subject: "Study Notes",
     presets: [
       "Summarize these lecture notes into 5 key points",
       "Create exam flashcards from this topic",
@@ -17,20 +19,22 @@ const TOOL_CONFIG = {
   },
   coding: {
     title: "Coding Assistant",
-    subtitle: "Learn C, Java, Python, debug errors, and understand algorithms step by step.",
+    subtitle: "Learn C, C++, Java, Python, HTML, CSS & JS with multilingual explanations.",
     placeholder: "Paste your code or ask a programming question...",
-    mode: "detailed",
+    mode: "coding",
+    subject: "Programming",
     presets: [
       "Write a Java program to check prime numbers",
       "Explain recursion in Python with an example",
-      "Explain pointers in C in simple words"
+      "ಜಾವಾದಲ್ಲಿ ಲೂಪ್ ಎಂದರೇನು?"
     ]
   },
   maths: {
     title: "Maths Solver",
     subtitle: "Get step-by-step explanations for algebra, calculus, matrices, and probability.",
     placeholder: "Enter a maths problem (e.g., Integrate x^2 + 3x dx)...",
-    mode: "detailed",
+    mode: "maths",
+    subject: "Mathematics",
     presets: [
       "Differentiate (3x^2 + 5x) step by step",
       "Solve the quadratic equation x^2 - 7x + 12 = 0",
@@ -41,7 +45,8 @@ const TOOL_CONFIG = {
     title: "Career Guidance",
     subtitle: "Explore tech career paths, learning roadmaps, and interview preparation.",
     placeholder: "Ask about a career path or skill roadmap...",
-    mode: "simple",
+    mode: "learn",
+    subject: "Career",
     presets: [
       "Create a 3-month roadmap for Full Stack Development",
       "Skills needed for an AI / ML Engineer internship",
@@ -53,6 +58,7 @@ const TOOL_CONFIG = {
 function FeatureTool({ toolKey }) {
   const config = TOOL_CONFIG[toolKey] || TOOL_CONFIG.coding;
   const [prompt, setPrompt] = useState("");
+  const [language, setLanguage] = useState(getSavedLanguage);
   const [answer, setAnswer] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -64,7 +70,12 @@ function FeatureTool({ toolKey }) {
     setLoading(true);
     setError("");
     try {
-      const data = await sendMessage(`[${config.title}] ${query}`, config.mode);
+      const data = await sendMessage({
+        message: `[${config.title}] ${query}`,
+        mode: config.mode,
+        language,
+        subject: config.subject
+      });
       setAnswer(data.reply);
     } catch (err) {
       setError(
@@ -111,6 +122,13 @@ function FeatureTool({ toolKey }) {
           onChange={(e) => setPrompt(e.target.value)}
           placeholder={config.placeholder}
         />
+        <select value={language} onChange={(e) => setLanguage(e.target.value)}>
+          {LANGUAGE_OPTIONS.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.label}
+            </option>
+          ))}
+        </select>
         <button type="submit" className="btn-primary" disabled={loading || !prompt.trim()}>
           <Sparkles size={17} />
           <span>{loading ? "Thinking..." : "Ask EduBot AI"}</span>

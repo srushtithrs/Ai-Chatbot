@@ -29,19 +29,43 @@ function Home() {
           <h1 className="hero-title">
             Your Personal
             <br />
-            <span className="hero-gradient-text">AI Learning</span>
+            <span className="hero-gradient-text">AI Academic</span>
             <br />
             Companion
           </h1>
 
           <p className="hero-subtitle">
-            Study smarter, ask anything, and achieve more with EduBot AI.
+            Not just a simple chat box — teach subjects, analyze PDFs, debug code, solve maths & image problems, practice exams, and track weak areas.
           </p>
+
+          <div className="hero-mode-pills">
+            {[
+              { id: "learn", label: "Learn Mode" },
+              { id: "exam", label: "Exam Mode" },
+              { id: "coding", label: "Coding Mode" },
+              { id: "maths", label: "Maths Mode" },
+              { id: "research", label: "Research Mode" },
+              { id: "language", label: "Language Mode" },
+              { id: "socratic", label: "Socratic Hints" }
+            ].map((m) => (
+              <Link
+                key={m.id}
+                to={`/chatbot?mode=${m.id}`}
+                className="suggestion-chip"
+              >
+                {m.label}
+              </Link>
+            ))}
+          </div>
 
           <div className="hero-actions">
             <Link to="/chatbot" className="btn-hero-primary">
               <Rocket size={17} />
-              <span>Start Learning →</span>
+              <span>Open AI Companion →</span>
+            </Link>
+            <Link to="/learning-memory" className="btn-hero-secondary">
+              <Brain size={17} />
+              <span>AI Learning Memory</span>
             </Link>
             <button
               type="button"

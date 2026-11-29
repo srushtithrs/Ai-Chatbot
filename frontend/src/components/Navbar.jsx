@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import {
+  BarChart3,
   Bell,
   BookOpen,
+  Brain,
   Cpu,
   Database,
   Flame,
@@ -12,6 +14,7 @@ import {
   LogOut,
   Mail,
   Menu,
+  MessageSquare,
   Palette,
   Sparkles,
   TrendingUp,
@@ -23,26 +26,52 @@ import { applyTheme, getSavedTheme, THEME_OPTIONS } from "../data/themes";
 
 const PRIMARY_ITEMS = [
   {
-    title: "Home",
-    subtitle: "Landing & quick overview",
+    title: "AI Academic Companion",
+    subtitle: "Main AI tutor, PDF & voice",
     badge: "Main",
+    to: "/chatbot",
+    icon: MessageSquare,
+    colorClass: "tile-blue"
+  },
+  {
+    title: "Home Overview",
+    subtitle: "Landing & quick launch",
     to: "/",
     icon: Home,
+    colorClass: "tile-teal",
     end: true
   },
   {
+    title: "AI Learning Memory",
+    subtitle: "Weak topics, planner & stats",
+    badge: "New",
+    to: "/learning-memory",
+    icon: Brain,
+    colorClass: "tile-violet"
+  },
+  {
     title: "All Features & Graphs",
-    subtitle: "Explore 10 tools + usage",
-    badge: "10",
+    subtitle: "Explore 12 tools + usage",
+    badge: "12",
     to: "/features",
-    icon: LayoutGrid
+    icon: LayoutGrid,
+    colorClass: "tile-amber"
+  },
+  {
+    title: "AI Chatbot Analytics",
+    subtitle: "Usage, categories & ratings",
+    badge: "New",
+    to: "/chatbot-analytics",
+    icon: BarChart3,
+    colorClass: "tile-rose"
   },
   {
     title: "Performance",
-    subtitle: "Analytics & quiz trends",
+    subtitle: "Study hours & quiz trends",
     badge: "Live",
     to: "/dashboard",
-    icon: TrendingUp
+    icon: TrendingUp,
+    colorClass: "tile-royal"
   }
 ];
 
@@ -52,25 +81,29 @@ const EXTRA_INFO_ITEMS = [
     subtitle: "Cheatsheets & exam tips",
     badge: "Docs",
     to: "/resources",
-    icon: BookOpen
+    icon: BookOpen,
+    colorClass: "tile-coral"
   },
   {
     title: "Student Profile",
     subtitle: "Account & login details",
     to: "/profile",
-    icon: User
+    icon: User,
+    colorClass: "tile-fuchsia"
   },
   {
     title: "About EduBot AI",
     subtitle: "Architecture & tech stack",
     to: "/about",
-    icon: Info
+    icon: Info,
+    colorClass: "tile-gold"
   },
   {
     title: "Contact & Support",
     subtitle: "Send feedback or help",
     to: "/contact",
-    icon: Mail
+    icon: Mail,
+    colorClass: "tile-crimson"
   }
 ];
 
@@ -95,7 +128,10 @@ function Navbar() {
 
   const aiTools = FEATURE_ITEMS.filter((item) => item.category === "AI Tutors");
   const studyAndPractice = FEATURE_ITEMS.filter(
-    (item) => item.category !== "AI Tutors" && item.to !== "/dashboard"
+    (item) =>
+      item.category !== "AI Tutors" &&
+      item.to !== "/dashboard" &&
+      item.to !== "/learning-memory"
   );
 
   const closeMobile = () => setMobileOpen(false);
@@ -296,7 +332,7 @@ function Navbar() {
             <span>DB: MySQL + Supabase</span>
           </div>
           <p className="info-box-tip">
-            10 learning modules active. Visit All Features or Performance to inspect graphs.
+            12 learning modules active. Visit AI Learning Memory or Performance to inspect your progress.
           </p>
         </div>
 

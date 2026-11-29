@@ -32,7 +32,8 @@ function sanitizeStudent(student) {
     username: student.username || null,
     email: student.email || null,
     phone: student.phone || null,
-    auth_provider: student.auth_provider || "local"
+    auth_provider: student.auth_provider || "local",
+    preferred_language: student.preferred_language || "english"
   };
 }
 
@@ -360,6 +361,25 @@ router.get("/me", authMiddleware, async (req, res) => {
     res.json({ student });
   } catch (error) {
     handleDbError(res, error, "Unable to fetch profile.");
+  }
+});
+
+router.patch("/preferences", authMiddleware, async (req, res) => {
+  try {
+    const allowed = ["english", "kannada", "hindi", "auto"];
+    const lang = String(req.body.preferred_language || "").toLowerCase();
+
+    if (!allowed.includes(lang)) {
+      return res.status(400).json({ error: "Unsupported language preference." });
+    }
+
+    const updated = await studentStore.updatePreferredLanguage(req.user.student_id, lang);
+    res.json({
+      message: "Language preference saved.",
+      student: sanitizeStudent(updated)
+    });
+  } catch (error) {
+    handleDbError(res, error, "Unable to save language preference.");
   }
 });
 

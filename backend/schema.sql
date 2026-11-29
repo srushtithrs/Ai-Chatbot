@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS students (
     phone VARCHAR(20) UNIQUE,
     password VARCHAR(255),
     auth_provider VARCHAR(30) DEFAULT 'local',
+    preferred_language VARCHAR(20) DEFAULT 'english',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -58,8 +59,42 @@ CREATE TABLE IF NOT EXISTS study_tasks (
     student_id INT NOT NULL,
     task_name VARCHAR(200) NOT NULL,
     subject VARCHAR(100),
+    topic VARCHAR(200),
     due_date DATE,
+    scheduled_time VARCHAR(20),
+    duration_minutes INT DEFAULT 30,
+    priority ENUM('low', 'medium', 'high') DEFAULT 'medium',
     completed BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (student_id)
+        REFERENCES students(student_id)
+        ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS learning_history (
+    history_id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    subject VARCHAR(100) NOT NULL,
+    topic VARCHAR(200) NOT NULL,
+    study_duration INT DEFAULT 30,
+    quiz_score DECIMAL(5,2) NULL,
+    status ENUM('in_progress', 'completed', 'needs_revision') DEFAULT 'completed',
+    difficulty ENUM('beginner', 'intermediate', 'advanced') DEFAULT 'intermediate',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (student_id)
+        REFERENCES students(student_id)
+        ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS topic_performance (
+    perf_id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    subject VARCHAR(100) NOT NULL,
+    topic VARCHAR(200) NOT NULL,
+    total_attempts INT DEFAULT 1,
+    average_score DECIMAL(5,2) NOT NULL,
+    last_studied TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uniq_student_subject_topic (student_id, subject, topic),
     FOREIGN KEY (student_id)
         REFERENCES students(student_id)
         ON DELETE CASCADE

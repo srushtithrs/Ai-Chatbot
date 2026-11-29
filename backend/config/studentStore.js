@@ -1,8 +1,8 @@
 const pool = require("./db");
 const supabase = require("./supabase");
 
-const STUDENT_COLUMNS = "student_id, name, username, email, phone, password, auth_provider, created_at";
-const PUBLIC_COLUMNS = "student_id, name, username, email, phone, auth_provider, created_at";
+const STUDENT_COLUMNS = "student_id, name, username, email, phone, password, auth_provider, preferred_language, created_at";
+const PUBLIC_COLUMNS = "student_id, name, username, email, phone, auth_provider, preferred_language, created_at";
 
 async function useSupabase() {
   if (!supabase) return false;
@@ -116,11 +116,31 @@ async function findByGithub({ username, email }) {
   return rows[0] || null;
 }
 
+async function updatePreferredLanguage(studentId, preferredLanguage) {
+  if (await useSupabase()) {
+    const { data, error } = await supabase
+      .from("students")
+      .update({ preferred_language: preferredLanguage })
+      .eq("student_id", studentId)
+      .select(PUBLIC_COLUMNS)
+      .single();
+    if (error) throw error;
+    return data;
+  }
+
+  await pool.query(
+    "UPDATE students SET preferred_language = ? WHERE student_id = ?",
+    [preferredLanguage, studentId]
+  );
+  return findByField("student_id", studentId);
+}
+
 module.exports = {
   useSupabase,
   findExisting,
   createStudent,
   findByIdentifier,
   findByField,
-  findByGithub
+  findByGithub,
+  updatePreferredLanguage
 };

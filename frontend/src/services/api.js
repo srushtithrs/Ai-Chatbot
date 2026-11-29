@@ -12,11 +12,47 @@ API.interceptors.request.use((config) => {
   return config;
 });
 
-export const sendMessage = async (message, mode = "simple") => {
-  const response = await API.post("/chat", {
-    message,
-    mode
-  });
+export const sendMessage = async (payloadOrMessage, legacyMode = "learn") => {
+  const payload =
+    typeof payloadOrMessage === "string"
+      ? { message: payloadOrMessage, mode: legacyMode }
+      : payloadOrMessage;
+  const response = await API.post("/chat", payload);
+  return response.data;
+};
+
+export const getChatAnalytics = async () => {
+  const response = await API.get("/chat/analytics");
+  return response.data;
+};
+
+export const getChatSessions = async () => {
+  const response = await API.get("/chat/sessions");
+  return response.data;
+};
+
+export const getChatSessionMessages = async (sessionId) => {
+  const response = await API.get(`/chat/sessions/${sessionId}`);
+  return response.data;
+};
+
+export const deleteChatSession = async (sessionId) => {
+  const response = await API.delete(`/chat/sessions/${sessionId}`);
+  return response.data;
+};
+
+export const sendChatFeedback = async (positive) => {
+  const response = await API.post("/chat/feedback", { positive });
+  return response.data;
+};
+
+export const translateText = async (text, targetLanguage) => {
+  const response = await API.post("/chat/translate", { text, targetLanguage });
+  return response.data;
+};
+
+export const updateLanguagePreference = async (preferred_language) => {
+  const response = await API.patch("/auth/preferences", { preferred_language });
   return response.data;
 };
 
@@ -63,13 +99,64 @@ export const getProfile = async () => {
   return response.data;
 };
 
-export const generateNotes = async (topic, style = "concise") => {
-  const response = await API.post("/notes/generate", { topic, style });
+export const generateNotes = async (topic, style = "concise", language = "english") => {
+  const response = await API.post("/notes/generate", { topic, style, language });
   return response.data;
 };
 
-export const generateQuiz = async (topic, difficulty = "medium", count = 5) => {
-  const response = await API.post("/quiz/generate", { topic, difficulty, count });
+export const generateQuiz = async (topic, difficulty = "medium", count = 5, language = "english") => {
+  const response = await API.post("/quiz/generate", { topic, difficulty, count, language });
+  return response.data;
+};
+
+// AI Learning Memory & Smart Study Planner
+export const addLearningHistory = async (payload) => {
+  const response = await API.post("/learning-memory/history", payload);
+  return response.data;
+};
+
+export const getLearningHistory = async (params = {}) => {
+  const response = await API.get("/learning-memory/history", { params });
+  return response.data;
+};
+
+export const getTopicPerformance = async () => {
+  const response = await API.get("/learning-memory/performance");
+  return response.data;
+};
+
+export const getWeakTopics = async () => {
+  const response = await API.get("/learning-memory/weak-topics");
+  return response.data;
+};
+
+export const getStudyTasks = async () => {
+  const response = await API.get("/learning-memory/tasks");
+  return response.data;
+};
+
+export const createStudyTask = async (payload) => {
+  const response = await API.post("/learning-memory/tasks", payload);
+  return response.data;
+};
+
+export const updateStudyTask = async (id, payload) => {
+  const response = await API.patch(`/learning-memory/tasks/${id}`, payload);
+  return response.data;
+};
+
+export const deleteStudyTask = async (id) => {
+  const response = await API.delete(`/learning-memory/tasks/${id}`);
+  return response.data;
+};
+
+export const getLearningAnalytics = async () => {
+  const response = await API.get("/learning-memory/analytics");
+  return response.data;
+};
+
+export const generateStudyRecommendations = async (payload = {}) => {
+  const response = await API.post("/learning-memory/recommendations", payload);
   return response.data;
 };
 

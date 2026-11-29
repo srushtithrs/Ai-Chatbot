@@ -6,6 +6,7 @@ const authRoutes = require("./routes/auth");
 const chatRoutes = require("./routes/chat");
 const quizRoutes = require("./routes/quiz");
 const notesRoutes = require("./routes/notes");
+const memoryRoutes = require("./routes/memory");
 const pool = require("./config/db");
 const supabase = require("./config/supabase");
 const studentStore = require("./config/studentStore");
@@ -52,6 +53,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/chat", chatRoutes);
 app.use("/api/quiz", quizRoutes);
 app.use("/api/notes", notesRoutes);
+app.use("/api/learning-memory", memoryRoutes);
 
 const PORT = process.env.PORT || 5000;
 
