@@ -7,6 +7,7 @@ const chatRoutes = require("./routes/chat");
 const quizRoutes = require("./routes/quiz");
 const notesRoutes = require("./routes/notes");
 const memoryRoutes = require("./routes/memory");
+const ieeeRoutes = require("./routes/ieee");
 const pool = require("./config/db");
 const supabase = require("./config/supabase");
 const studentStore = require("./config/studentStore");
@@ -17,7 +18,8 @@ app.use(cors({
   origin: ["http://localhost:5173", "http://localhost:5174"]
 }));
 
-app.use(express.json());
+app.use(express.json({ limit: "15mb" }));
+app.use(express.urlencoded({ extended: true, limit: "15mb" }));
 
 app.get("/", (req, res) => {
   res.json({
@@ -54,6 +56,7 @@ app.use("/api/chat", chatRoutes);
 app.use("/api/quiz", quizRoutes);
 app.use("/api/notes", notesRoutes);
 app.use("/api/learning-memory", memoryRoutes);
+app.use("/api/ieee", ieeeRoutes);
 
 const PORT = process.env.PORT || 5000;
 

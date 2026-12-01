@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { sendMessage } from "../services/api";
 import { getSavedLanguage, LANGUAGE_OPTIONS } from "../data/languages";
-import { Sparkles } from "lucide-react";
+import { readUploadedDocument } from "../utils/fileUpload";
+import { FileUp, Sparkles } from "lucide-react";
 
 const TOOL_CONFIG = {
   pdf: {
@@ -62,9 +63,15 @@ function FeatureTool({ toolKey }) {
   const [answer, setAnswer] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [uploadedDoc, setUploadedDoc] = useState(null);
+  const fileRef = useRef(null);
 
-  const handleRun = async (textToSend) => {
-    const query = (textToSend ?? prompt).trim();
+  const handleRun = async (textToSend, docOverride) => {
+    const activeFile = docOverride ?? uploadedDoc;
+    const typed = (textToSend ?? prompt).trim();
+    const query =
+      typed ||
+      (activeFile ? `Summarize "${activeFile.name}" into key points, definitions, and practice questions.` : "");
     if (!query || loading) return;
 
     setLoading(true);
@@ -74,16 +81,35 @@ function FeatureTool({ toolKey }) {
         message: `[${config.title}] ${query}`,
         mode: config.mode,
         language,
-        subject: config.subject
+        subject: config.subject,
+        documentText: activeFile?.content || "",
+        documentName: activeFile?.name || "",
+        documentBase64: activeFile?.fileBase64 || "",
+        documentMimeType: activeFile?.fileMimeType || ""
       });
       setAnswer(data.reply);
     } catch (err) {
       setError(
         err.response?.data?.error ||
-          "Unable to reach EduBot AI backend. Check GEMINI_API_KEY in backend/.env."
+        "Unable to reach EduBot AI backend. Check GEMINI_API_KEY in backend/.env."
       );
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleFileUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setError("");
+    try {
+      const doc = await readUploadedDocument(file);
+      setUploadedDoc(doc);
+      const q = prompt.trim() || `Summarize "${doc.name}" into key points and 3 likely exam questions.`;
+      await handleRun(q, doc);
+    } catch (err) {
+      setError(err.message || "Unable to read uploaded file.");
     }
   };
 
@@ -129,7 +155,27 @@ function FeatureTool({ toolKey }) {
             </option>
           ))}
         </select>
-        <button type="submit" className="btn-primary" disabled={loading || !prompt.trim()}>
+        {toolKey === "pdf" && (
+          <>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".txt,.md,.csv,.json,.pdf"
+              hidden
+              onChange={handleFileUpload}
+            />
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={loading}
+              onClick={() => fileRef.current?.click()}
+            >
+              <FileUp size={17} />
+              <span>{uploadedDoc ? uploadedDoc.name : "Upload PDF / Notes"}</span>
+            </button>
+          </>
+        )}
+        <button type="submit" className="btn-primary" disabled={loading || (!prompt.trim() && !uploadedDoc)}>
           <Sparkles size={17} />
           <span>{loading ? "Thinking..." : "Ask EduBot AI"}</span>
         </button>

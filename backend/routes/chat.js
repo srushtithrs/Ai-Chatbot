@@ -2,6 +2,7 @@ const express = require("express");
 const jwt = require("jsonwebtoken");
 const pool = require("../config/db");
 const authMiddleware = require("../middleware/authMiddleware");
+const { getGeminiApiKey, generateWithGemini } = require("../utils/geminiClient");
 
 const router = express.Router();
 
@@ -234,15 +235,23 @@ router.post("/", async (req, res) => {
       sessionId = null,
       documentText = "",
       documentName = "",
+      documentBase64 = "",
+      documentMimeType = "",
       imageBase64 = "",
       imageMimeType = ""
     } = req.body;
 
-    if (!message || !message.trim()) {
-      return res.status(400).json({ error: "Please enter a question." });
+    const hasAttachment = Boolean(
+      (documentText && documentText.trim()) || documentBase64 || imageBase64
+    );
+    if ((!message || !message.trim()) && !hasAttachment) {
+      return res.status(400).json({ error: "Please enter a question or upload a file." });
     }
+    const effectiveMessage =
+      (message && message.trim()) ||
+      `Analyze and summarize the uploaded ${imageBase64 ? "image" : "document"}${documentName ? ` "${documentName}"` : ""} clearly for a student.`;
 
-    const detectedLanguage = detectLanguage(message);
+    const detectedLanguage = detectLanguage(effectiveMessage);
     const resolvedLanguage =
       language === "auto" ? detectedLanguage : LANGUAGE_LABELS[language] ? language : "english";
 
@@ -258,12 +267,11 @@ router.post("/", async (req, res) => {
     }
     chatStats.weeklyUsage[chatStats.weeklyUsage.length - 1].questions += 1;
 
-    const apiKey = process.env.GEMINI_API_KEY;
     let reply = "";
     let source = "preview";
     let elapsedSec = 0.4;
 
-    if (!apiKey || apiKey === "YOUR_GEMINI_API_KEY") {
+    if (!getGeminiApiKey()) {
       reply = buildFallbackReply({
         message,
         mode,
@@ -276,9 +284,6 @@ router.post("/", async (req, res) => {
         hasImage: Boolean(imageBase64)
       });
     } else {
-      const { GoogleGenAI } = await import("@google/genai");
-      const ai = new GoogleGenAI({ apiKey });
-
       const docPrompt = documentText
         ? `\nUploaded Study Document (${documentName || "Notes"}):\n"""\n${documentText.slice(0, 6000)}\n"""\nGround your answer in this document whenever relevant.\n`
         : "";
@@ -295,27 +300,31 @@ Mode instruction: ${modeGuide}
 Language instruction: ${bilingualInstruction}
 Important: Keep programming code blocks and mathematical formulas in standard syntax; never corrupt code or equations during localization. Include English technical terms alongside native meanings when helpful.
 ${docPrompt}
-Student question: ${message}
+Student question: ${effectiveMessage}
       `.trim();
 
-      const contents = imageBase64
-        ? [
-          { text: promptText },
-          {
-            inlineData: {
-              data: imageBase64,
-              mimeType: imageMimeType || "image/png"
-            }
+      const parts = [{ text: promptText }];
+      if (documentBase64) {
+        parts.push({
+          inlineData: {
+            data: documentBase64,
+            mimeType: documentMimeType || "application/pdf"
           }
-        ]
-        : promptText;
+        });
+      }
+      if (imageBase64) {
+        parts.push({
+          inlineData: {
+            data: imageBase64,
+            mimeType: imageMimeType || "image/png"
+          }
+        });
+      }
+      const contents = parts.length > 1 ? parts : promptText;
 
-      const response = await ai.models.generateContent({
-        model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-        contents
-      });
+      const result = await generateWithGemini(contents);
 
-      reply = response.text;
+      reply = result.text;
       source = "gemini";
       elapsedSec = Number(((Date.now() - startedAt) / 1000).toFixed(1));
       chatStats.responseTimes.push(elapsedSec);
@@ -325,7 +334,7 @@ Student question: ${message}
     const savedSessionId = await persistConversation({
       studentId,
       sessionId,
-      question: message.trim(),
+      question: effectiveMessage,
       reply
     });
 
@@ -368,19 +377,18 @@ Student question: ${message}
 });
 
 router.post("/translate", async (req, res) => {
-  const { text, targetLanguage = "english" } = req.body;
+  const { text, targetLanguage = "english", documentBase64 = "", documentMimeType = "" } = req.body;
 
-  if (!text || !String(text).trim()) {
-    return res.status(400).json({ error: "Please provide text to translate." });
+  if ((!text || !String(text).trim()) && !documentBase64) {
+    return res.status(400).json({ error: "Please provide text or a document to translate." });
   }
   if (!LANGUAGE_LABELS[targetLanguage]) {
     return res.status(400).json({ error: "Target language must be english, kannada, or hindi." });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === "YOUR_GEMINI_API_KEY") {
+  if (!getGeminiApiKey()) {
     const label = LANGUAGE_LABELS[targetLanguage];
-    const clean = String(text).replace(/^> \*Preview response:.*$/gm, "").trim();
+    const clean = String(text || "").replace(/^> \*Preview response:.*$/gm, "").trim();
     const translatedPreview =
       targetLanguage === "kannada"
         ? `**ಕನ್ನಡ ಅನುವಾದ (${label}):**\n\nಈ ಉತ್ತರದ ಮುಖ್ಯ ಸಾರಾಂಶ:\n\n${clean}\n\n*(ಸಂಪೂರ್ಣ AI ಅನುವಾದಕ್ಕಾಗಿ \`backend/.env\` ನಲ್ಲಿ \`GEMINI_API_KEY\` ಸೇರಿಸಿ; ಕೋಡ್ ಮತ್ತು ಗಣಿತ ಸೂತ್ರಗಳನ್ನು ಹಾಗೆಯೇ ಉಳಿಸಲಾಗಿದೆ.)*`
@@ -396,17 +404,25 @@ router.post("/translate", async (req, res) => {
   }
 
   try {
-    const { GoogleGenAI } = await import("@google/genai");
-    const ai = new GoogleGenAI({ apiKey });
+    const instruction = `Translate the following educational content into ${LANGUAGE_LABELS[targetLanguage]}. Preserve all Markdown formatting, programming code blocks, and mathematical formulas unchanged:`;
+    const contents = documentBase64
+      ? [
+        { text: `${instruction}\n\n${text || ""}` },
+        {
+          inlineData: {
+            data: documentBase64,
+            mimeType: documentMimeType || "application/pdf"
+          }
+        }
+      ]
+      : `${instruction}\n\n${text}`;
 
-    const response = await ai.models.generateContent({
-      model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-      contents: `Translate the following educational explanation into ${LANGUAGE_LABELS[targetLanguage]}. Preserve all Markdown formatting, programming code blocks, and mathematical formulas unchanged:\n\n${text}`
-    });
+    const result = await generateWithGemini(contents);
 
     return res.json({
-      translatedText: response.text,
+      translatedText: result.text,
       targetLanguage,
+      model: result.model,
       source: "gemini"
     });
   } catch (error) {

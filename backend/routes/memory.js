@@ -502,11 +502,9 @@ router.post("/recommendations", async (req, res) => {
       });
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (apiKey && apiKey !== "YOUR_GEMINI_API_KEY") {
+    const { getGeminiApiKey, generateWithGemini } = require("../utils/geminiClient");
+    if (getGeminiApiKey()) {
       try {
-        const { GoogleGenAI } = await import("@google/genai");
-        const ai = new GoogleGenAI({ apiKey });
         const prompt = `
 You are EduBot AI Study Coach.
 Student's real database records:
@@ -524,11 +522,8 @@ Return ONLY valid JSON with keys:
 "recommendedQuizzes" (array of 2-3 strings),
 "suggestedMaterials" (array of 2-3 strings).
 `;
-        const response = await ai.models.generateContent({
-          model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-          contents: prompt
-        });
-        const raw = (response.text || "").replace(/```json|```/gi, "").trim();
+        const result = await generateWithGemini(prompt);
+        const raw = (result.text || "").replace(/```json|```/gi, "").trim();
         const start = raw.indexOf("{");
         const end = raw.lastIndexOf("}");
         if (start !== -1 && end > start) {

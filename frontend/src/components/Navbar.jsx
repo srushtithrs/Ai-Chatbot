@@ -15,6 +15,7 @@ import {
   Mail,
   Menu,
   MessageSquare,
+  Microscope,
   Palette,
   Sparkles,
   TrendingUp,
@@ -42,6 +43,14 @@ const PRIMARY_ITEMS = [
     end: true
   },
   {
+    title: "IEEE Research Assistant",
+    subtitle: "Papers, PDFs, citations & AI",
+    badge: "NEW",
+    to: "/ieee-research",
+    icon: Microscope,
+    colorClass: "tile-sapphire"
+  },
+  {
     title: "AI Learning Memory",
     subtitle: "Weak topics, planner & stats",
     badge: "New",
@@ -51,8 +60,8 @@ const PRIMARY_ITEMS = [
   },
   {
     title: "All Features & Graphs",
-    subtitle: "Explore 12 tools + usage",
-    badge: "12",
+    subtitle: "Explore 13 tools + usage",
+    badge: "13",
     to: "/features",
     icon: LayoutGrid,
     colorClass: "tile-amber"
@@ -131,7 +140,8 @@ function Navbar() {
     (item) =>
       item.category !== "AI Tutors" &&
       item.to !== "/dashboard" &&
-      item.to !== "/learning-memory"
+      item.to !== "/learning-memory" &&
+      item.to !== "/ieee-research"
   );
 
   const closeMobile = () => setMobileOpen(false);

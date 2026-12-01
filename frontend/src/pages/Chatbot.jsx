@@ -40,8 +40,7 @@ import {
   TECH_GLOSSARY
 } from "../data/languages";
 import ChatMessage from "../components/ChatMessage";
-
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+import { readUploadedDocument, readUploadedImage } from "../utils/fileUpload";
 
 const CHAT_MODES = [
   { id: "learn", label: "Learn Mode", desc: "Beginner to advanced tutoring" },
@@ -276,8 +275,18 @@ function Chatbot() {
     setStatusHint("Cleared current conversation.");
   };
 
-  const handleSend = async (overrideText, baseMessages = messages) => {
-    const question = (overrideText ?? message).trim();
+  const handleSend = async (overrideText, baseMessages = messages, overrides = {}) => {
+    const docToUse = overrides.docOverride ?? activeDoc;
+    const imgToUse = overrides.imageOverride ?? imageAttachment;
+    const typedText = (overrideText ?? message).trim();
+    const question =
+      typedText ||
+      (imgToUse
+        ? `Read and solve or explain the uploaded image "${imgToUse.name}" step by step.`
+        : docToUse
+          ? `Analyze and summarize the uploaded document "${docToUse.name}" with key concepts and practice questions.`
+          : "");
+
     if (!question || loading) return;
 
     const contextPrefix =
@@ -291,7 +300,7 @@ function Chatbot() {
     const userMessage = {
       role: "user",
       text: question,
-      imagePreview: imageAttachment?.previewUrl || null
+      imagePreview: imgToUse?.previewUrl || null
     };
 
     const nextMessages = [...baseMessages, userMessage];
@@ -310,10 +319,12 @@ function Chatbot() {
         bilingual,
         subject,
         sessionId: activeSessionId,
-        documentText: activeDoc?.content || "",
-        documentName: activeDoc?.name || "",
-        imageBase64: imageAttachment?.base64 || "",
-        imageMimeType: imageAttachment?.mimeType || ""
+        documentText: docToUse?.content || "",
+        documentName: docToUse?.name || "",
+        documentBase64: docToUse?.fileBase64 || "",
+        documentMimeType: docToUse?.fileMimeType || "",
+        imageBase64: imgToUse?.base64 || "",
+        imageMimeType: imgToUse?.mimeType || ""
       });
 
       if (data.sessionId) {
@@ -333,13 +344,16 @@ function Chatbot() {
       setMessages(finalMessages);
       saveLocalSession(finalMessages);
       setImageAttachment(null);
-    } catch {
-      setErrorBanner("Unable to reach the EduBot AI backend on port 5001.");
+    } catch (err) {
+      const msg =
+        err?.response?.data?.error ||
+        "Unable to reach the EduBot AI backend on port 5001.";
+      setErrorBanner(msg);
       setMessages((prev) => [
         ...prev,
         {
           role: "assistant",
-          text: "Unable to reach the EduBot AI backend. Please verify the server on port 5001 is running."
+          text: `${msg} Please verify the backend server on port 5001 is running.`
         }
       ]);
     } finally {
@@ -353,7 +367,10 @@ function Chatbot() {
     setLoading(true);
     setErrorBanner("");
     try {
-      const data = await translateText(activeDoc.content.slice(0, 3500), targetLang);
+      const data = await translateText(activeDoc.content.slice(0, 3500), targetLang, {
+        documentBase64: activeDoc.fileBase64 || "",
+        documentMimeType: activeDoc.fileMimeType || ""
+      });
       setMessages((prev) => [
         ...prev,
         { role: "user", text: `Translate document "${activeDoc.name}" to ${targetLang}` },
@@ -436,64 +453,50 @@ function Chatbot() {
     e.target.value = "";
     if (!file) return;
 
-    const allowed = /\.(txt|md|csv|pdf)$/i.test(file.name);
-    if (!allowed) {
-      setErrorBanner("Unsupported document type. Please upload a .pdf, .txt, .md, or .csv file.");
-      return;
-    }
-    if (file.size > MAX_UPLOAD_BYTES) {
-      setErrorBanner("Document is too large (max 5 MB).");
-      return;
-    }
-
     setErrorBanner("");
-    let content = "";
     try {
-      if (file.type.startsWith("text/") || /\.(txt|md|csv)$/i.test(file.name)) {
-        content = await file.text();
-      } else {
-        content = `Uploaded PDF "${file.name}" (${Math.round(file.size / 1024)} KB). Assist the student with summaries, translation, and practice questions for this file.`;
+      if (file.type.startsWith("image/")) {
+        const nextImage = await readUploadedImage(file);
+        setImageAttachment(nextImage);
+        const autoPrompt =
+          message.trim() ||
+          `Read and solve or explain the uploaded image "${nextImage.name}" step by step.`;
+        if (message.trim()) setMessage("");
+        await handleSend(autoPrompt, messages, { imageOverride: nextImage });
+        return;
       }
-    } catch {
-      content = `Uploaded file "${file.name}".`;
-    }
 
-    const doc = { id: Date.now(), name: file.name, content };
-    setDocuments((prev) => [doc, ...prev]);
-    setActiveDoc(doc);
-    setLeftTab("docs");
-    setStatusHint(`Attached "${file.name}" as study document context.`);
+      const doc = await readUploadedDocument(file);
+      setDocuments((prev) => [doc, ...prev]);
+      setActiveDoc(doc);
+      setLeftTab("docs");
+      const autoPrompt =
+        message.trim() ||
+        `Analyze and summarize the uploaded document "${doc.name}" with key points, important concepts, and 3 practice questions.`;
+      if (message.trim()) setMessage("");
+      await handleSend(autoPrompt, messages, { docOverride: doc });
+    } catch (err) {
+      setErrorBanner(err.message || "Unable to read uploaded document.");
+    }
   };
 
-  const handleImageUpload = (e) => {
+  const handleImageUpload = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      setErrorBanner("Please select a valid image file (PNG, JPG, WebP).");
-      return;
-    }
-    if (file.size > MAX_UPLOAD_BYTES) {
-      setErrorBanner("Image is too large (max 5 MB).");
-      return;
-    }
-
     setErrorBanner("");
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || "");
-      const [meta, base64] = dataUrl.split(",");
-      const mimeMatch = meta.match(/data:(.*?);/);
-      setImageAttachment({
-        name: file.name,
-        base64: base64 || "",
-        mimeType: mimeMatch?.[1] || file.type || "image/png",
-        previewUrl: dataUrl
-      });
-      setStatusHint(`Attached image "${file.name}" for OCR / multilingual question solving.`);
-    };
-    reader.readAsDataURL(file);
+    try {
+      const nextImage = await readUploadedImage(file);
+      setImageAttachment(nextImage);
+      const autoPrompt =
+        message.trim() ||
+        `Read and solve or explain the uploaded image "${nextImage.name}" step by step.`;
+      if (message.trim()) setMessage("");
+      await handleSend(autoPrompt, messages, { imageOverride: nextImage });
+    } catch (err) {
+      setErrorBanner(err.message || "Unable to read uploaded image.");
+    }
   };
 
   const loadDbSession = async (sessionId) => {
@@ -938,7 +941,7 @@ function Chatbot() {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".txt,.md,.csv,.pdf"
+            accept=".txt,.md,.csv,.json,.pdf,.py,.java,.c,.cpp,.js,.jsx,.ts,.tsx,.html,.css,.sql,image/*"
             hidden
             onChange={handleDocumentUpload}
           />
@@ -989,7 +992,7 @@ function Chatbot() {
           <button
             type="button"
             onClick={() => handleSend()}
-            disabled={loading || !message.trim()}
+            disabled={loading || (!message.trim() && !activeDoc && !imageAttachment)}
           >
             <Send size={20} />
           </button>

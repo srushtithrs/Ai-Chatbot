@@ -81,6 +81,56 @@ CREATE TABLE IF NOT EXISTS topic_performance (
     UNIQUE (student_id, subject, topic)
 );
 
+CREATE TABLE IF NOT EXISTS research_search_history (
+    search_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    student_id BIGINT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+    query_text VARCHAR(255) NOT NULL,
+    category VARCHAR(100),
+    results_count INT DEFAULT 0,
+    source VARCHAR(30) DEFAULT 'demo',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS saved_research_papers (
+    paper_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    student_id BIGINT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+    external_id VARCHAR(120),
+    title VARCHAR(500) NOT NULL,
+    authors VARCHAR(500),
+    publication_name VARCHAR(255),
+    publication_year INT,
+    publication_type VARCHAR(80),
+    subject VARCHAR(100),
+    abstract_text TEXT,
+    doi VARCHAR(150),
+    ieee_url VARCHAR(500),
+    access_type VARCHAR(80),
+    is_demo BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS research_chat_history (
+    chat_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    student_id BIGINT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+    role VARCHAR(20) NOT NULL CHECK (role IN ('user', 'assistant')),
+    mode VARCHAR(40) DEFAULT 'research',
+    language VARCHAR(30) DEFAULT 'english',
+    content TEXT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS research_projects (
+    project_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    student_id BIGINT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+    title VARCHAR(300) NOT NULL,
+    domain VARCHAR(100),
+    problem_statement TEXT,
+    technologies VARCHAR(500),
+    objectives TEXT,
+    report_markdown TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 -- Demo student account (password: Password@123)
 INSERT INTO students (name, username, email, phone, password, auth_provider)
 VALUES (

@@ -241,9 +241,9 @@ router.post("/generate", async (req, res) => {
   }
 
   const safeCount = Math.min(Math.max(Number(count) || 5, 1), 10);
-  const apiKey = process.env.GEMINI_API_KEY;
+  const { getGeminiApiKey, generateWithGemini } = require("../utils/geminiClient");
 
-  if (!apiKey || apiKey === "YOUR_GEMINI_API_KEY") {
+  if (!getGeminiApiKey()) {
     const questions = buildFallbackQuestions(topic, difficulty, safeCount);
     return res.json({
       topic,
@@ -257,9 +257,6 @@ router.post("/generate", async (req, res) => {
   }
 
   try {
-    const { GoogleGenAI } = await import("@google/genai");
-    const ai = new GoogleGenAI({ apiKey });
-
     const langInstruction =
       language === "kannada"
         ? "Write the questions, options, and explanations in Kannada (ಕನ್ನಡ) while keeping code syntax in English."
@@ -267,18 +264,15 @@ router.post("/generate", async (req, res) => {
         ? "Write the questions, options, and explanations in Hindi (हिन्दी) while keeping code syntax in English."
         : "Write in clear English.";
 
-    const response = await ai.models.generateContent({
-      model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-      contents: `
+    const result = await generateWithGemini(`
         Generate ${safeCount} multiple-choice practice questions on "${topic}" at "${difficulty}" difficulty.
         ${langInstruction}
         Return ONLY a valid JSON array of objects with fields:
         "question" (string), "options" (array of 4 strings), "answerIndex" (number 0-3), "explanation" (string).
-      `
-    });
+      `);
 
-    const questions = extractQuestionsJson(response.text || "");
-    return res.json({ topic, difficulty, language, source: "gemini", questions });
+    const questions = extractQuestionsJson(result.text || "");
+    return res.json({ topic, difficulty, language, model: result.model, source: "gemini", questions });
   } catch (error) {
     console.error("Quiz generation error (falling back to practice bank):", error);
     const questions = buildFallbackQuestions(topic, difficulty, safeCount);

@@ -17,6 +17,7 @@ import Resources from "./pages/Resources";
 import ChatbotAnalytics from "./pages/ChatbotAnalytics";
 import Translator from "./pages/Translator";
 import LearningMemory from "./pages/LearningMemory";
+import IeeeResearch from "./pages/IeeeResearch";
 
 function ProtectedLayout() {
   const isAuthenticated = Boolean(localStorage.getItem("edubot_token"));
@@ -61,6 +62,7 @@ function App() {
             <Route path="/quiz" element={<Quiz />} />
             <Route path="/planner" element={<Planner />} />
             <Route path="/learning-memory" element={<LearningMemory />} />
+            <Route path="/ieee-research" element={<IeeeResearch />} />
             <Route path="/profile" element={<Profile />} />
             <Route path="/pdf-assistant" element={<FeatureTool toolKey="pdf" />} />
             <Route path="/coding-assistant" element={<FeatureTool toolKey="coding" />} />

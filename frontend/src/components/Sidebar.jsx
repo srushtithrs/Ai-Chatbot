@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   Brain,
   MessageSquare,
+  Microscope,
   FileText,
   HelpCircle,
   Calendar,
@@ -12,6 +13,7 @@ import {
 
 const navItems = [
   { to: "/", label: "Home", icon: Home, colorClass: "tile-teal" },
+  { to: "/ieee-research", label: "IEEE Research Assistant", icon: Microscope, colorClass: "tile-sapphire" },
   { to: "/learning-memory", label: "AI Learning Memory", icon: Brain, colorClass: "tile-violet" },
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, colorClass: "tile-royal" },
   { to: "/chatbot", label: "AI Chatbot", icon: MessageSquare, colorClass: "tile-blue" },

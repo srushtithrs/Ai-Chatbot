@@ -46,8 +46,8 @@ export const sendChatFeedback = async (positive) => {
   return response.data;
 };
 
-export const translateText = async (text, targetLanguage) => {
-  const response = await API.post("/chat/translate", { text, targetLanguage });
+export const translateText = async (text, targetLanguage, extra = {}) => {
+  const response = await API.post("/chat/translate", { text, targetLanguage, ...extra });
   return response.data;
 };
 
@@ -157,6 +157,62 @@ export const getLearningAnalytics = async () => {
 
 export const generateStudyRecommendations = async (payload = {}) => {
   const response = await API.post("/learning-memory/recommendations", payload);
+  return response.data;
+};
+
+// IEEE Research Assistant
+export const getIeeeOverview = async () => {
+  const response = await API.get("/ieee/overview");
+  return response.data;
+};
+
+export const searchIeeePapers = async (params) => {
+  const response = await API.get("/ieee/search", { params });
+  return response.data;
+};
+
+export const saveIeeePaper = async (paper) => {
+  const response = await API.post("/ieee/save-paper", paper);
+  return response.data;
+};
+
+export const deleteSavedIeeePaper = async (paperId) => {
+  const response = await API.delete(`/ieee/saved-papers/${paperId}`);
+  return response.data;
+};
+
+export const sendIeeeChat = async (payload) => {
+  const response = await API.post("/ieee/chat", payload);
+  return response.data;
+};
+
+export const clearIeeeChat = async () => {
+  const response = await API.delete("/ieee/chat");
+  return response.data;
+};
+
+export const summarizeIeeePdf = async (payload) => {
+  const response = await API.post("/ieee/summarize", payload);
+  return response.data;
+};
+
+export const generateIeeeCitation = async (payload) => {
+  const response = await API.post("/ieee/citations", payload);
+  return response.data;
+};
+
+export const compareIeeePapers = async (payload) => {
+  const response = await API.post("/ieee/compare", payload);
+  return response.data;
+};
+
+export const generateIeeeProjectIdeas = async (payload) => {
+  const response = await API.post("/ieee/project-ideas", payload);
+  return response.data;
+};
+
+export const generateIeeeReport = async (payload) => {
+  const response = await API.post("/ieee/report", payload);
   return response.data;
 };
 

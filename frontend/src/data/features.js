@@ -10,6 +10,7 @@ import {
   Languages,
   Layers,
   MessageSquare,
+  Microscope,
   TrendingUp
 } from "lucide-react";
 
@@ -193,5 +194,20 @@ export const FEATURE_ITEMS = [
     icon: Briefcase,
     colorClass: "tile-emerald",
     category: "Practice"
+  },
+  {
+    title: "IEEE Research Assistant",
+    subtitle: "Papers, PDFs & IEEE citations",
+    description: "Search IEEE research topics, analyze uploaded PDF papers with page citations, generate IEEE citations, compare papers, and draft project reports.",
+    bestTip: "Upload a PDF research paper to extract problem statements, algorithms, limitations, and ask page-referenced questions.",
+    examplePrompt: "Explain the methodology and research gap of this paper",
+    badge: "NEW",
+    recommendedFor: "Engineering Research",
+    sessions: 10,
+    avgMinutes: 18,
+    to: "/ieee-research",
+    icon: Microscope,
+    colorClass: "tile-sapphire",
+    category: "Research"
   }
 ];

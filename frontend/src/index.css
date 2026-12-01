@@ -674,6 +674,10 @@ a {
   background: linear-gradient(135deg, #2563eb, #1e3a8a);
 }
 
+.tile-sapphire {
+  background: linear-gradient(135deg, #0284c7, #6366f1);
+}
+
 .mega-card-text {
   display: flex;
   flex-direction: column;
@@ -2247,6 +2251,201 @@ a {
   .hero-showcase,
   .demo-steps-grid,
   .charts-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* IEEE Research Assistant Futuristic Glassmorphism UI */
+.ieee-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.ieee-hero-glass {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(30, 58, 138, 0.88) 55%, rgba(76, 29, 149, 0.88));
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  box-shadow: 0 18px 45px rgba(15, 23, 42, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  border-radius: 18px;
+  padding: 24px;
+  color: #f8fafc;
+}
+
+.ieee-hero-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.ieee-hero-title {
+  margin: 0;
+  font-size: 1.7rem;
+  font-weight: 800;
+  background: linear-gradient(90deg, #38bdf8, #a78bfa, #f472b6);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.ieee-glass-card {
+  background: var(--bg-surface);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.14);
+  border-radius: 16px;
+  padding: 20px;
+}
+
+.ieee-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.ieee-kpi-box {
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.ieee-kpi-label {
+  font-size: 0.78rem;
+  color: #cbd5e1;
+  display: block;
+}
+
+.ieee-kpi-value {
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: #38bdf8;
+  margin-top: 4px;
+  display: block;
+}
+
+.ieee-tab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ieee-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ieee-tab-btn:hover {
+  transform: translateY(-1px);
+  border-color: #38bdf8;
+}
+
+.ieee-tab-btn.active {
+  background: linear-gradient(135deg, #0284c7, #6366f1);
+  border-color: rgba(56, 189, 248, 0.7);
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(14, 165, 233, 0.28);
+}
+
+.ieee-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.ieee-paper-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+}
+
+.ieee-paper-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid rgba(99, 102, 241, 0.28);
+  border-radius: 14px;
+  padding: 16px;
+  background: var(--bg-surface);
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.ieee-paper-card:hover {
+  border-color: #38bdf8;
+  transform: translateY(-2px);
+}
+
+.ieee-badge-demo {
+  background: rgba(245, 158, 11, 0.18);
+  color: #f59e0b;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.ieee-badge-live {
+  background: rgba(16, 185, 129, 0.18);
+  color: #10b981;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.ieee-draft-banner {
+  background: rgba(168, 85, 247, 0.14);
+  border: 1px solid rgba(168, 85, 247, 0.4);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 0.88rem;
+}
+
+.ieee-compare-table-wrap {
+  overflow-x: auto;
+}
+
+.ieee-compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.ieee-compare-table th,
+.ieee-compare-table td {
+  border: 1px solid var(--border-subtle);
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.ieee-compare-table th {
+  background: rgba(14, 165, 233, 0.12);
+  font-weight: 700;
+}
+
+.ieee-two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 768px) {
+  .ieee-paper-grid,
+  .ieee-two-col {
     grid-template-columns: 1fr;
   }
 }
