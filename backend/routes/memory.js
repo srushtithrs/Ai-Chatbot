@@ -6,6 +6,8 @@ const authMiddleware = require("../middleware/authMiddleware");
 
 const router = express.Router();
 
+const HISTORY_COLUMNS = "history_id, student_id, subject, topic, study_duration, quiz_score, status, difficulty, created_at";
+
 router.use(authMiddleware);
 
 function classifyScore(score) {
@@ -87,7 +89,7 @@ router.post("/history", async (req, res) => {
             difficulty: allowedDiff
           }
         ])
-        .select("*")
+        .select(HISTORY_COLUMNS)
         .single();
       if (hErr) throw hErr;
 
@@ -182,7 +184,7 @@ router.post("/history", async (req, res) => {
     }
 
     const [createdRows] = await pool.query(
-      "SELECT * FROM learning_history WHERE history_id = ?",
+      `SELECT ${HISTORY_COLUMNS} FROM learning_history WHERE history_id = ?`,
       [insertRes.insertId]
     );
 
@@ -200,7 +202,7 @@ router.get("/history", async (req, res) => {
     if (await studentStore.useSupabase()) {
       let query = supabase
         .from("learning_history")
-        .select("*")
+        .select(HISTORY_COLUMNS)
         .eq("student_id", req.user.student_id)
         .order("created_at", { ascending: false })
         .limit(100);
@@ -233,7 +235,7 @@ router.get("/history", async (req, res) => {
     }
 
     const [rows] = await pool.query(
-      `SELECT * FROM learning_history WHERE ${conditions.join(" AND ")} ORDER BY created_at DESC LIMIT 100`,
+      `SELECT ${HISTORY_COLUMNS} FROM learning_history WHERE ${conditions.join(" AND ")} ORDER BY created_at DESC LIMIT 100`,
       params
     );
 

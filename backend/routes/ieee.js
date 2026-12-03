@@ -483,6 +483,33 @@ router.post("/save-paper", async (req, res) => {
 
     const extId = String(externalId || doi || title).slice(0, 120);
     if (await studentStore.useSupabase()) {
+      const { data: upserted, error: uErr } = await supabase
+        .from("saved_research_papers")
+        .upsert(
+          [
+            {
+              student_id: studentId,
+              external_id: extId,
+              title: String(title).slice(0, 500),
+              authors: String(authors).slice(0, 500),
+              publication_name: String(publicationName).slice(0, 255),
+              publication_year: publicationYear ? Number(publicationYear) : null,
+              publication_type: String(publicationType).slice(0, 80),
+              subject: String(subject).slice(0, 100),
+              abstract_text: String(abstract),
+              doi: String(doi).slice(0, 150),
+              ieee_url: String(ieeeUrl).slice(0, 500),
+              access_type: String(accessType).slice(0, 80),
+              is_demo: Boolean(isDemo)
+            }
+          ],
+          { onConflict: "student_id,external_id", ignoreDuplicates: true }
+        )
+        .select("paper_id");
+      if (uErr) throw uErr;
+      if (upserted && upserted.length > 0) {
+        return res.status(201).json({ saved: true, paperId: upserted[0].paper_id });
+      }
       const { data: existing, error: eErr } = await supabase
         .from("saved_research_papers")
         .select("paper_id")
@@ -490,32 +517,7 @@ router.post("/save-paper", async (req, res) => {
         .eq("external_id", extId)
         .limit(1);
       if (eErr) throw eErr;
-      if (existing && existing.length > 0) {
-        return res.json({ saved: true, alreadySaved: true, paperId: existing[0].paper_id });
-      }
-      const { data: created, error: cErr } = await supabase
-        .from("saved_research_papers")
-        .insert([
-          {
-            student_id: studentId,
-            external_id: extId,
-            title: String(title).slice(0, 500),
-            authors: String(authors).slice(0, 500),
-            publication_name: String(publicationName).slice(0, 255),
-            publication_year: publicationYear ? Number(publicationYear) : null,
-            publication_type: String(publicationType).slice(0, 80),
-            subject: String(subject).slice(0, 100),
-            abstract_text: String(abstract),
-            doi: String(doi).slice(0, 150),
-            ieee_url: String(ieeeUrl).slice(0, 500),
-            access_type: String(accessType).slice(0, 80),
-            is_demo: Boolean(isDemo)
-          }
-        ])
-        .select("paper_id")
-        .single();
-      if (cErr) throw cErr;
-      return res.status(201).json({ saved: true, paperId: created.paper_id });
+      return res.json({ saved: true, alreadySaved: true, paperId: existing?.[0]?.paper_id || null });
     }
 
     const [existing] = await pool.query(
@@ -806,16 +808,16 @@ ${criteria.join(", ")}.
 
 Papers data:
 ${JSON.stringify(
-  selected.map((p, idx) => ({
-    index: idx + 1,
-    title: p.title,
-    authors: p.authors,
-    year: p.publicationYear,
-    venue: p.publicationName,
-    subject: p.subject,
-    abstract: p.abstract
-  }))
-)}
+        selected.map((p, idx) => ({
+          index: idx + 1,
+          title: p.title,
+          authors: p.authors,
+          year: p.publicationYear,
+          venue: p.publicationName,
+          subject: p.subject,
+          abstract: p.abstract
+        }))
+      )}
 
 Rules:
 1. Write values in ${langLabel}, keeping paper titles and technical algorithm names exact.

@@ -1,5 +1,7 @@
 -- Run this in your Supabase SQL Editor (https://supabase.com/dashboard/project/lergkrsixpryhrczylny/sql)
 
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
 CREATE TABLE IF NOT EXISTS students (
     student_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
@@ -142,3 +144,77 @@ VALUES (
     'local'
 )
 ON CONFLICT (username) DO NOTHING;
+
+-- ============================================================================
+-- Supabase Postgres Performance Indexes (Foreign Keys, Composite, Partial,
+-- Covering INCLUDE, Atomic Upsert Unique Keys & Trigram Search)
+-- ============================================================================
+
+-- Covering partial indexes on students for zero-heap-fetch profile lookups
+CREATE INDEX IF NOT EXISTS students_email_cov_idx
+    ON students (email)
+    INCLUDE (student_id, name, username, phone, auth_provider, preferred_language, created_at)
+    WHERE email IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS students_username_cov_idx
+    ON students (username)
+    INCLUDE (student_id, name, email, phone, auth_provider, preferred_language, created_at)
+    WHERE username IS NOT NULL;
+
+-- Foreign key & composite ordering indexes for chat & quizzes
+CREATE INDEX IF NOT EXISTS chat_sessions_student_created_idx
+    ON chat_sessions (student_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS chat_messages_session_msg_idx
+    ON chat_messages (session_id, message_id ASC);
+
+CREATE INDEX IF NOT EXISTS quiz_results_student_attempted_idx
+    ON quiz_results (student_id, attempted_at DESC);
+
+CREATE INDEX IF NOT EXISTS quiz_results_quiz_id_idx
+    ON quiz_results (quiz_id);
+
+-- Study Planner composite & partial pending-tasks indexes
+CREATE INDEX IF NOT EXISTS study_tasks_student_order_idx
+    ON study_tasks (student_id, completed ASC, due_date ASC, task_id DESC);
+
+CREATE INDEX IF NOT EXISTS study_tasks_pending_idx
+    ON study_tasks (student_id, priority, due_date)
+    WHERE completed = FALSE;
+
+-- Learning History composite + pg_trgm GIN indexes for fast .ilike searches
+CREATE INDEX IF NOT EXISTS learning_history_student_created_idx
+    ON learning_history (student_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS learning_history_student_subject_status_idx
+    ON learning_history (student_id, subject, status);
+
+CREATE INDEX IF NOT EXISTS learning_history_topic_trgm_idx
+    ON learning_history USING gin (topic gin_trgm_ops);
+
+CREATE INDEX IF NOT EXISTS learning_history_subject_trgm_idx
+    ON learning_history USING gin (subject gin_trgm_ops);
+
+-- Topic Performance sorted & partial weak-topics (<50%) index
+CREATE INDEX IF NOT EXISTS topic_performance_student_score_idx
+    ON topic_performance (student_id, average_score ASC, last_studied DESC);
+
+CREATE INDEX IF NOT EXISTS topic_performance_weak_idx
+    ON topic_performance (student_id, average_score ASC)
+    WHERE average_score < 50;
+
+-- IEEE Research Assistant foreign key, ordering & atomic upsert unique index
+CREATE INDEX IF NOT EXISTS research_search_history_student_created_idx
+    ON research_search_history (student_id, created_at DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS saved_research_papers_student_ext_uniq
+    ON saved_research_papers (student_id, external_id);
+
+CREATE INDEX IF NOT EXISTS saved_research_papers_student_created_idx
+    ON saved_research_papers (student_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS research_chat_history_student_created_idx
+    ON research_chat_history (student_id, created_at ASC);
+
+CREATE INDEX IF NOT EXISTS research_projects_student_created_idx
+    ON research_projects (student_id, created_at DESC);

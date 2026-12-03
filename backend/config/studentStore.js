@@ -4,13 +4,31 @@ const supabase = require("./supabase");
 const STUDENT_COLUMNS = "student_id, name, username, email, phone, password, auth_provider, preferred_language, created_at";
 const PUBLIC_COLUMNS = "student_id, name, username, email, phone, auth_provider, preferred_language, created_at";
 
+const NEGATIVE_CACHE_TTL_MS = 15000;
+let supabaseReadyCached = null;
+let lastCheckedAt = 0;
+
 async function useSupabase() {
   if (!supabase) return false;
-  const { error } = await supabase.from("students").select("student_id").limit(1);
-  if (error && error.code === "PGRST205") {
+  if (supabaseReadyCached === true) return true;
+  if (supabaseReadyCached === false && Date.now() - lastCheckedAt < NEGATIVE_CACHE_TTL_MS) {
     return false;
   }
-  return !error;
+
+  try {
+    const { error } = await supabase.from("students").select("student_id").limit(1);
+    lastCheckedAt = Date.now();
+    if (error && error.code === "PGRST205") {
+      supabaseReadyCached = false;
+      return false;
+    }
+    supabaseReadyCached = !error;
+    return supabaseReadyCached;
+  } catch {
+    lastCheckedAt = Date.now();
+    supabaseReadyCached = false;
+    return false;
+  }
 }
 
 async function findExisting({ email, username, phone }) {
