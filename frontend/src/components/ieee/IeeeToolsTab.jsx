@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Copy, Lightbulb, Quote, Scale, Sparkles } from "lucide-react";
+import { Check, Compass, Copy, Lightbulb, Quote, Scale, Sparkles } from "lucide-react";
 
 const IDEA_DOMAINS = [
   "CSE",
@@ -20,6 +20,10 @@ function IeeeToolsTab({
   compareTable,
   onRemoveComparePaper,
   onRunCompare,
+  gapTopic,
+  setGapTopic,
+  gapResult,
+  onFindGaps,
   ideasDomain,
   setIdeasDomain,
   ideasList,
@@ -186,6 +190,86 @@ function IeeeToolsTab({
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+      </div>
+
+      {/* Research Gap Finder */}
+      <div className="ieee-glass-card">
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+          <h3 style={{ margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
+            <Compass size={18} />
+            <span>Research Gap Finder</span>
+          </h3>
+        </div>
+
+        <form
+          className="inline-form"
+          style={{ marginTop: 10 }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            onFindGaps();
+          }}
+        >
+          <input
+            value={gapTopic}
+            onChange={(e) => setGapTopic(e.target.value)}
+            placeholder="Enter a research topic (or use your selected Compare papers)..."
+          />
+          <button
+            type="submit"
+            className="btn-primary"
+            disabled={loadingState.gaps || (!gapTopic.trim() && comparePapersList.length === 0)}
+          >
+            <Compass size={15} />
+            <span>{loadingState.gaps ? "Analyzing..." : "Find Research Gaps"}</span>
+          </button>
+        </form>
+
+        {!gapResult ? (
+          <div className="empty-state-box" style={{ marginTop: 12 }}>
+            Enter a topic (e.g., <em>AI-based Attendance Systems</em> or <em>Federated Learning</em>) or select papers via <strong>Compare</strong> to uncover open research gaps and baseline directions.
+          </div>
+        ) : (
+          <div style={{ marginTop: 14 }}>
+            <div className="ieee-draft-banner" style={{ marginBottom: 12 }}>
+              {gapResult.summary}
+            </div>
+            <div className="ieee-paper-grid">
+              {(gapResult.gaps || []).map((g, idx) => (
+                <div key={idx} className="ieee-paper-card">
+                  <div>
+                    <h4 style={{ margin: "0 0 6px 0" }}>{g.title}</h4>
+                    <p style={{ fontSize: "0.86rem", margin: "0 0 6px 0" }}>
+                      <strong>Gap / Limitation:</strong> {g.description}
+                    </p>
+                    <p style={{ fontSize: "0.86rem", margin: "0 0 6px 0" }}>
+                      <strong>Suggested Approach:</strong> {g.suggestedApproach}
+                    </p>
+                    <p className="muted-text" style={{ fontSize: "0.82rem", margin: 0 }}>
+                      <strong>Suggested Baseline:</strong> {g.suggestedBaseline}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() =>
+                      onUseIdeaForReport(
+                        {
+                          title: g.title,
+                          problemStatement: g.description,
+                          technologies: g.suggestedBaseline,
+                          expectedOutcome: g.suggestedApproach
+                        },
+                        ideasDomain
+                      )
+                    }
+                  >
+                    Turn into Report Draft →
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </div>

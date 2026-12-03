@@ -13,6 +13,7 @@ import {
   clearIeeeChat,
   compareIeeePapers,
   deleteSavedIeeePaper,
+  findIeeeResearchGaps,
   generateIeeeCitation,
   generateIeeeProjectIdeas,
   generateIeeeReport,
@@ -40,7 +41,7 @@ const WORKSPACE_TABS = [
   { id: "chat", label: "IEEE AI Chatbot", icon: MessageSquare },
   { id: "pdf", label: "PDF Research Assistant", icon: FileUp },
   { id: "report", label: "Project Report Draft", icon: FileText },
-  { id: "tools", label: "Citations, Compare & Ideas", icon: Quote }
+  { id: "tools", label: "Citations, Gaps & Compare", icon: Quote }
 ];
 
 function IeeeResearch() {
@@ -97,11 +98,14 @@ function IeeeResearch() {
   const [citationResult, setCitationResult] = useState(null);
   const [compareList, setCompareList] = useState([]);
   const [compareTable, setCompareTable] = useState(null);
+  const [gapTopic, setGapTopic] = useState("");
+  const [gapResult, setGapResult] = useState(null);
   const [ideasDomain, setIdeasDomain] = useState("AIML");
   const [ideasList, setIdeasList] = useState([]);
   const [toolsLoading, setToolsLoading] = useState({
     citation: false,
     compare: false,
+    gaps: false,
     ideas: false
   });
 
@@ -284,6 +288,23 @@ function IeeeResearch() {
     }
   };
 
+  const handleFindGaps = async () => {
+    setToolsLoading((p) => ({ ...p, gaps: true }));
+    setErrorBanner("");
+    try {
+      const data = await findIeeeResearchGaps({
+        topic: gapTopic,
+        papers: compareList,
+        language
+      });
+      setGapResult(data);
+    } catch (err) {
+      setErrorBanner(err.response?.data?.error || "Unable to analyze research gaps.");
+    } finally {
+      setToolsLoading((p) => ({ ...p, gaps: false }));
+    }
+  };
+
   const handleGenerateReport = async () => {
     setReportLoading(true);
     setErrorBanner("");
@@ -441,6 +462,10 @@ function IeeeResearch() {
             setCompareList((prev) => prev.filter((p) => p.externalId !== extId))
           }
           onRunCompare={handleRunCompare}
+          gapTopic={gapTopic}
+          setGapTopic={setGapTopic}
+          gapResult={gapResult}
+          onFindGaps={handleFindGaps}
           ideasDomain={ideasDomain}
           setIdeasDomain={setIdeasDomain}
           ideasList={ideasList}

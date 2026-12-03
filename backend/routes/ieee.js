@@ -881,4 +881,78 @@ CRITICAL ACCURACY RULES:
   }
 });
 
+// 8. Research Gap Finder
+router.post("/research-gaps", async (req, res) => {
+  try {
+    const { topic = "", papers = [], language = "english" } = req.body;
+    const cleanTopic = String(topic || "").trim();
+    const selected = Array.isArray(papers) ? papers.slice(0, 4) : [];
+
+    if (!cleanTopic && selected.length === 0) {
+      return res.status(400).json({ error: "Enter a research topic or select paper(s) to find research gaps." });
+    }
+
+    const resolvedLang = normalizeLanguage(language);
+    const langLabel = LANGUAGE_LABELS[resolvedLang];
+
+    if (getGeminiApiKey()) {
+      const prompt = `
+Identify concrete academic research gaps in ${langLabel} (preserving technical algorithm names and English titles).
+Topic focus: ${cleanTopic || "Selected IEEE papers"}
+Papers provided: ${JSON.stringify(
+        selected.map((p) => ({
+          title: p.title,
+          abstract: p.abstract,
+          subject: p.subject,
+          year: p.publicationYear
+        }))
+      )}
+Rules: Ground observations strictly in the provided topic/abstracts without fabricating fake benchmark metrics or DOIs.
+Return ONLY valid JSON:
+{
+  "summary": "1-2 sentence overview",
+  "gaps": [
+    {
+      "title": "Short gap title",
+      "description": "What limitation or open question exists",
+      "suggestedApproach": "How a student project or paper can address it",
+      "suggestedBaseline": "Baseline method/dataset type to evaluate against"
+    }
+  ]
+}
+Include 3 items in "gaps".
+      `.trim();
+
+      const result = await generateWithGemini(prompt);
+      const parsed = parseJsonObject(result.text);
+      if (parsed && Array.isArray(parsed.gaps) && parsed.gaps.length > 0) {
+        return res.json({ source: "gemini", language: resolvedLang, ...parsed });
+      }
+    }
+
+    res.json({
+      source: "template",
+      language: resolvedLang,
+      summary: `Research gap breakdown for ${cleanTopic || "selected papers"} (add GEMINI_API_KEY for deeper AI analysis).`,
+      gaps: [
+        {
+          title: "Lightweight Edge & Real-Time Efficiency",
+          description: "Many academic prototypes optimize accuracy on high-end GPUs but lack evaluation on constrained student/edge hardware.",
+          suggestedApproach: "Benchmark quantized or pruned models and measure real inference latency.",
+          suggestedBaseline: "Full-precision baseline model"
+        },
+        {
+          title: "Multilingual & Cross-Domain Generalization",
+          description: "Existing studies often focus on single benchmarks without testing domain shift or regional languages.",
+          suggestedApproach: "Evaluate cross-dataset robustness and multilingual inputs (English/Kannada/Hindi).",
+          suggestedBaseline: "Monolingual single-domain baseline"
+        }
+      ]
+    });
+  } catch (error) {
+    console.error("IEEE research gaps error:", error);
+    res.status(500).json({ error: "Unable to analyze research gaps right now." });
+  }
+});
+
 module.exports = router;

@@ -1,7 +1,11 @@
 import axios from "axios";
 
+export const API_BASE_URL =
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.PROD ? "/api" : "http://localhost:5001/api");
+
 const API = axios.create({
-  baseURL: "http://localhost:5001/api"
+  baseURL: API_BASE_URL
 });
 
 API.interceptors.request.use((config) => {
@@ -55,8 +59,6 @@ export const updateLanguagePreference = async (preferred_language) => {
   const response = await API.patch("/auth/preferences", { preferred_language });
   return response.data;
 };
-
-export const API_BASE_URL = "http://localhost:5001/api";
 
 export const registerStudent = async ({ name, username, email, phone, password }) => {
   const response = await API.post("/auth/register", {
@@ -213,6 +215,11 @@ export const generateIeeeProjectIdeas = async (payload) => {
 
 export const generateIeeeReport = async (payload) => {
   const response = await API.post("/ieee/report", payload);
+  return response.data;
+};
+
+export const findIeeeResearchGaps = async (payload) => {
+  const response = await API.post("/ieee/research-gaps", payload);
   return response.data;
 };
 
