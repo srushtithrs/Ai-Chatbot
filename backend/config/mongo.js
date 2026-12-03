@@ -6,6 +6,13 @@ const MONGODB_DB_NAME = () => (process.env.MONGODB_DB_NAME || "edubot_ai").trim(
 const NEGATIVE_CACHE_TTL_MS = 15000;
 let mongoReadyCached = null;
 let lastCheckedAt = 0;
+let lastMongoError = "";
+
+function sanitizeMongoMessage(msg) {
+  return String(msg || "")
+    .replace(/mongodb\+srv:\/\/[^@]+@/gi, "mongodb+srv://***@")
+    .replace(/mongodb:\/\/[^@]+@/gi, "mongodb://***@");
+}
 
 /**
  * Ensures collections, performance indexes, and the demo student exist once per server lifecycle.
@@ -81,7 +88,10 @@ async function getMongoDb() {
 }
 
 async function useMongo() {
-  if (!MONGODB_URI()) return false;
+  if (!MONGODB_URI()) {
+    lastMongoError = "MONGODB_URI environment variable is not set.";
+    return false;
+  }
   if (mongoReadyCached === true) return true;
   if (mongoReadyCached === false && Date.now() - lastCheckedAt < NEGATIVE_CACHE_TTL_MS) {
     return false;
@@ -92,11 +102,16 @@ async function useMongo() {
     await db.command({ ping: 1 });
     lastCheckedAt = Date.now();
     mongoReadyCached = true;
+    lastMongoError = "";
     return true;
   } catch (err) {
-    console.error("MongoDB connection check warning:", err.message);
+    const clean = sanitizeMongoMessage(err.message);
+    console.error("MongoDB connection check warning:", clean);
     lastCheckedAt = Date.now();
     mongoReadyCached = false;
+    lastMongoError = /SSL alert number 80|tlsv1 alert internal error/i.test(clean)
+      ? "MongoDB Atlas TLS rejected connection (add 0.0.0.0/0 under Atlas Security -> Network Access)."
+      : clean;
     return false;
   }
 }
@@ -114,5 +129,6 @@ module.exports = {
   getMongoDb,
   useMongo,
   getNextSequence,
+  getLastError: () => lastMongoError,
   isConfigured: () => Boolean(MONGODB_URI())
 };

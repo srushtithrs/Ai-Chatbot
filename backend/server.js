@@ -43,10 +43,12 @@ app.get("/", (req, res) => {
 });
 
 app.get("/api/health", async (req, res) => {
-  let mongodbStatus = "not configured";
+  let mongodbStatus = "not configured (add MONGODB_URI)";
   if (mongo.isConfigured()) {
     const ready = await studentStore.useMongo();
-    mongodbStatus = ready ? "connected" : "connection failed (check MONGODB_URI / Atlas IP access)";
+    mongodbStatus = ready
+      ? "connected"
+      : mongo.getLastError() || "connection failed (check MONGODB_URI / Atlas IP access)";
   }
 
   let mysqlStatus = "disconnected";

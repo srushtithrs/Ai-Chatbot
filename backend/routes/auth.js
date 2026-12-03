@@ -3,6 +3,7 @@ const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const studentStore = require("../config/studentStore");
+const mongo = require("../config/mongo");
 const authMiddleware = require("../middleware/authMiddleware");
 
 const router = express.Router();
@@ -47,9 +48,11 @@ function handleDbError(res, error, fallbackMessage) {
     error.name === "MongoServerSelectionError" ||
     error.name === "MongoNetworkError"
   ) {
+    const mongoReason = !mongo.isConfigured()
+      ? "MONGODB_URI is not set in Vercel Environment Variables (or backend/.env)."
+      : mongo.getLastError() || "Check MONGODB_URI and Atlas Network Access (allow 0.0.0.0/0).";
     return res.status(503).json({
-      error:
-        "Database is not connected. Add MONGODB_URI and JWT_SECRET to Vercel Environment Variables or backend/.env (or configure MySQL)."
+      error: `Database is not connected. ${mongoReason}`
     });
   }
   return res.status(500).json({ error: fallbackMessage });
