@@ -608,8 +608,8 @@ router.get("/analytics", async (req, res) => {
     const averageScore =
       scoredRows.length > 0
         ? Math.round(
-            scoredRows.reduce((sum, r) => sum + Number(r.quiz_score), 0) / scoredRows.length
-          )
+          scoredRows.reduce((sum, r) => sum + Number(r.quiz_score), 0) / scoredRows.length
+        )
         : null;
 
     const studyStreak = calculateStreak(historyRows.map((r) => r.study_date));
@@ -805,8 +805,7 @@ Return ONLY valid JSON with keys:
       weak[0]
         ? `Generate Exam Revision Notes for ${weak[0].topic} in Notes Generator`
         : "Summarize your latest studied topic in Notes Generator",
-      `Allocate ${Math.min(Number(availableMinutes) || 60, 45)} min today to ${
-        weak[0]?.topic || pendingTasks[0]?.task_name || recentHistory[0]?.topic || "your next lesson"
+      `Allocate ${Math.min(Number(availableMinutes) || 60, 45)} min today to ${weak[0]?.topic || pendingTasks[0]?.task_name || recentHistory[0]?.topic || "your next lesson"
       }`,
       examNote ? `Focus checkpoint for upcoming exam: ${examNote}` : "Review flashcards before ending today's session"
     ];
@@ -817,9 +816,9 @@ Return ONLY valid JSON with keys:
       summary:
         weak.length > 0
           ? `Detected ${weak.length} weak topic(s) below 50%. Prioritize revising ${weak[0].topic} for ${Math.min(
-              Number(availableMinutes) || 60,
-              40
-            )} minutes today.`
+            Number(availableMinutes) || 60,
+            40
+          )} minutes today.`
           : `You have ${pendingTasks.length} pending study task(s) and ${recentHistory.length} recorded session(s). Keep building momentum!`,
       nextTopics,
       reviseTopics,

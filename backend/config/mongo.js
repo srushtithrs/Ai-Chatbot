@@ -43,33 +43,11 @@ async function ensureMongoSetup(db) {
         db.collection("research_projects").createIndex({ student_id: 1, created_at: -1 })
       ]);
 
-      // Seed demo account (student / Password@123) only if missing
-      const existingDemo = await db.collection("students").findOne({
-        $or: [{ username: "student" }, { email: "student@edubot.ai" }]
-      });
-      if (!existingDemo) {
-        await db.collection("counters").updateOne(
-          { _id: "student_id" },
-          { $max: { seq: 1 } },
-          { upsert: true }
-        );
-        await db.collection("students").updateOne(
-          { username: "student" },
-          {
-            $setOnInsert: {
-              student_id: 1,
-              name: "Student Demo",
-              username: "student",
-              email: "student@edubot.ai",
-              phone: "+919876543210",
-              password: "$2b$10$m.Ay5kyKYXaqggB054j4EeFYIrXC3O628RFYIINML1j7HB6Cna/Sm",
-              auth_provider: "local",
-              preferred_language: "english",
-              created_at: new Date()
-            }
-          },
-          { upsert: true }
-        );
+      // Auto-seed sample students, quizzes, history, tasks, and IEEE records on first Atlas connect
+      const existingCount = await db.collection("students").countDocuments();
+      if (existingCount === 0) {
+        const { seedMongoDb } = require("../seed");
+        await seedMongoDb(db);
       }
 
       globalThis._edubotMongoSetupDone = true;
