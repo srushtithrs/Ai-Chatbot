@@ -1,6 +1,6 @@
 const express = require("express");
 const pool = require("../config/db");
-const supabase = require("../config/supabase");
+const { getMongoDb, getNextSequence } = require("../config/mongo");
 const studentStore = require("../config/studentStore");
 const authMiddleware = require("../middleware/authMiddleware");
 
@@ -225,13 +225,14 @@ function extractQuestionsJson(rawText) {
 
 router.get("/", async (req, res) => {
   try {
-    if (await studentStore.useSupabase()) {
-      const { data: quizzes, error } = await supabase
-        .from("quizzes")
-        .select("quiz_id, title, subject, difficulty, created_at")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return res.json({ quizzes: quizzes || [] });
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      const quizzes = await db
+        .collection("quizzes")
+        .find({}, { projection: { _id: 0, quiz_id: 1, title: 1, subject: 1, difficulty: 1, created_at: 1 } })
+        .sort({ created_at: -1 })
+        .toArray();
+      return res.json({ quizzes });
     }
 
     const [quizzes] = await pool.query(
@@ -301,14 +302,18 @@ router.post("/generate", async (req, res) => {
 router.post("/results", authMiddleware, async (req, res) => {
   try {
     const { quiz_id, score, total_marks } = req.body;
-    if (await studentStore.useSupabase()) {
-      const { data, error } = await supabase
-        .from("quiz_results")
-        .insert([{ student_id: req.user.student_id, quiz_id, score, total_marks }])
-        .select("result_id")
-        .single();
-      if (error) throw error;
-      return res.status(201).json({ result_id: data.result_id });
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      const result_id = await getNextSequence(db, "result_id");
+      await db.collection("quiz_results").insertOne({
+        result_id,
+        student_id: Number(req.user.student_id),
+        quiz_id: Number(quiz_id),
+        score,
+        total_marks,
+        attempted_at: new Date()
+      });
+      return res.status(201).json({ result_id });
     }
 
     const [result] = await pool.query(

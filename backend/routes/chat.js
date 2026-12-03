@@ -1,7 +1,7 @@
 const express = require("express");
 const jwt = require("jsonwebtoken");
 const pool = require("../config/db");
-const supabase = require("../config/supabase");
+const { getMongoDb, getNextSequence } = require("../config/mongo");
 const studentStore = require("../config/studentStore");
 const authMiddleware = require("../middleware/authMiddleware");
 const { getGeminiApiKey, generateWithGemini } = require("../utils/geminiClient");
@@ -203,23 +203,26 @@ function buildFallbackReply({
 async function persistConversation({ studentId, sessionId, question, reply }) {
   if (!studentId) return sessionId || null;
   try {
-    let activeSessionId = sessionId;
-    if (await studentStore.useSupabase()) {
+    let activeSessionId = sessionId ? Number(sessionId) : null;
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
       if (!activeSessionId) {
-        const { data: sessionRow, error: sErr } = await supabase
-          .from("chat_sessions")
-          .insert([{ student_id: studentId, title: question.slice(0, 120) }])
-          .select("session_id")
-          .single();
-        if (sErr) throw sErr;
-        activeSessionId = sessionRow.session_id;
+        activeSessionId = await getNextSequence(db, "session_id");
+        await db.collection("chat_sessions").insertOne({
+          session_id: activeSessionId,
+          student_id: Number(studentId),
+          title: question.slice(0, 120),
+          created_at: new Date()
+        });
         chatStats.totalConversations += 1;
       }
-      const { error: mErr } = await supabase.from("chat_messages").insert([
-        { session_id: activeSessionId, role: "user", content: question },
-        { session_id: activeSessionId, role: "assistant", content: reply }
+      const userMsgId = await getNextSequence(db, "message_id");
+      const botMsgId = await getNextSequence(db, "message_id");
+      const now = new Date();
+      await db.collection("chat_messages").insertMany([
+        { message_id: userMsgId, session_id: activeSessionId, role: "user", content: question, created_at: now },
+        { message_id: botMsgId, session_id: activeSessionId, role: "assistant", content: reply, created_at: now }
       ]);
-      if (mErr) throw mErr;
       return activeSessionId;
     }
 
@@ -454,15 +457,15 @@ router.post("/translate", async (req, res) => {
 
 router.get("/sessions", authMiddleware, async (req, res) => {
   try {
-    if (await studentStore.useSupabase()) {
-      const { data: sessions, error } = await supabase
-        .from("chat_sessions")
-        .select("session_id, title, created_at")
-        .eq("student_id", req.user.student_id)
-        .order("created_at", { ascending: false })
-        .limit(20);
-      if (error) throw error;
-      return res.json({ sessions: sessions || [] });
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      const sessions = await db
+        .collection("chat_sessions")
+        .find({ student_id: Number(req.user.student_id) }, { projection: { _id: 0, session_id: 1, title: 1, created_at: 1 } })
+        .sort({ created_at: -1 })
+        .limit(20)
+        .toArray();
+      return res.json({ sessions });
     }
 
     const [sessions] = await pool.query(
@@ -478,26 +481,24 @@ router.get("/sessions", authMiddleware, async (req, res) => {
 
 router.get("/sessions/:id", authMiddleware, async (req, res) => {
   try {
-    if (await studentStore.useSupabase()) {
-      const { data: owned, error: oErr } = await supabase
-        .from("chat_sessions")
-        .select("session_id, title")
-        .eq("session_id", req.params.id)
-        .eq("student_id", req.user.student_id)
-        .limit(1);
-      if (oErr) throw oErr;
-      if (!owned || owned.length === 0) {
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      const sid = Number(req.params.id);
+      const owned = await db.collection("chat_sessions").findOne(
+        { session_id: sid, student_id: Number(req.user.student_id) },
+        { projection: { _id: 0, session_id: 1, title: 1 } }
+      );
+      if (!owned) {
         return res.status(404).json({ error: "Conversation not found." });
       }
-      const { data: msgs, error: mErr } = await supabase
-        .from("chat_messages")
-        .select("message_id, role, content, created_at")
-        .eq("session_id", req.params.id)
-        .order("message_id", { ascending: true });
-      if (mErr) throw mErr;
+      const msgs = await db
+        .collection("chat_messages")
+        .find({ session_id: sid }, { projection: { _id: 0, message_id: 1, role: 1, content: 1, created_at: 1 } })
+        .sort({ message_id: 1 })
+        .toArray();
       return res.json({
-        session: owned[0],
-        messages: (msgs || []).map((m) => ({
+        session: owned,
+        messages: msgs.map((m) => ({
           message_id: m.message_id,
           role: m.role,
           text: m.content,
@@ -526,13 +527,16 @@ router.get("/sessions/:id", authMiddleware, async (req, res) => {
 
 router.delete("/sessions/:id", authMiddleware, async (req, res) => {
   try {
-    if (await studentStore.useSupabase()) {
-      const { error } = await supabase
-        .from("chat_sessions")
-        .delete()
-        .eq("session_id", req.params.id)
-        .eq("student_id", req.user.student_id);
-      if (error) throw error;
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      const sid = Number(req.params.id);
+      const delRes = await db.collection("chat_sessions").deleteOne({
+        session_id: sid,
+        student_id: Number(req.user.student_id)
+      });
+      if (delRes.deletedCount > 0) {
+        await db.collection("chat_messages").deleteMany({ session_id: sid });
+      }
       return res.json({ deleted: true });
     }
 

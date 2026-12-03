@@ -1,6 +1,6 @@
 const express = require("express");
 const pool = require("../config/db");
-const supabase = require("../config/supabase");
+const { getMongoDb, getNextSequence } = require("../config/mongo");
 const studentStore = require("../config/studentStore");
 const authMiddleware = require("../middleware/authMiddleware");
 
@@ -75,65 +75,64 @@ router.post("/history", async (req, res) => {
     const effectiveStatus =
       parsedScore !== null && parsedScore < 50 ? "needs_revision" : allowedStatus;
 
-    if (await studentStore.useSupabase()) {
-      const { data: createdEntry, error: hErr } = await supabase
-        .from("learning_history")
-        .insert([
-          {
-            student_id: req.user.student_id,
-            subject: cleanSubject,
-            topic: cleanTopic,
-            study_duration: duration,
-            quiz_score: parsedScore,
-            status: effectiveStatus,
-            difficulty: allowedDiff
-          }
-        ])
-        .select(HISTORY_COLUMNS)
-        .single();
-      if (hErr) throw hErr;
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      const sid = Number(req.user.student_id);
+      const history_id = await getNextSequence(db, "history_id");
+      const entryDoc = {
+        history_id,
+        student_id: sid,
+        subject: cleanSubject,
+        topic: cleanTopic,
+        study_duration: duration,
+        quiz_score: parsedScore,
+        status: effectiveStatus,
+        difficulty: allowedDiff,
+        created_at: new Date()
+      };
+      await db.collection("learning_history").insertOne(entryDoc);
 
       if (parsedScore !== null) {
-        const { data: existingPerf, error: pErr } = await supabase
-          .from("topic_performance")
-          .select("perf_id, total_attempts, average_score")
-          .eq("student_id", req.user.student_id)
-          .eq("subject", cleanSubject)
-          .eq("topic", cleanTopic)
-          .limit(1);
-        if (pErr) throw pErr;
-
-        if (!existingPerf || existingPerf.length === 0) {
-          await supabase.from("topic_performance").insert([
-            {
-              student_id: req.user.student_id,
-              subject: cleanSubject,
-              topic: cleanTopic,
-              total_attempts: 1,
-              average_score: parsedScore
-            }
-          ]);
+        const perfCol = db.collection("topic_performance");
+        const existingPerf = await perfCol.findOne({
+          student_id: sid,
+          subject: cleanSubject,
+          topic: cleanTopic
+        });
+        if (!existingPerf) {
+          const perf_id = await getNextSequence(db, "perf_id");
+          await perfCol.insertOne({
+            perf_id,
+            student_id: sid,
+            subject: cleanSubject,
+            topic: cleanTopic,
+            total_attempts: 1,
+            average_score: parsedScore,
+            last_studied: new Date()
+          });
         } else {
-          const current = existingPerf[0];
-          const nextAttempts = current.total_attempts + 1;
+          const nextAttempts = existingPerf.total_attempts + 1;
           const nextAvg = Number(
             (
-              (Number(current.average_score) * current.total_attempts + parsedScore) /
+              (Number(existingPerf.average_score) * existingPerf.total_attempts + parsedScore) /
               nextAttempts
             ).toFixed(2)
           );
-          await supabase
-            .from("topic_performance")
-            .update({
-              total_attempts: nextAttempts,
-              average_score: nextAvg,
-              last_studied: new Date().toISOString()
-            })
-            .eq("perf_id", current.perf_id);
+          await perfCol.updateOne(
+            { perf_id: existingPerf.perf_id },
+            {
+              $set: {
+                total_attempts: nextAttempts,
+                average_score: nextAvg,
+                last_studied: new Date()
+              }
+            }
+          );
         }
       }
 
-      return res.status(201).json({ entry: createdEntry });
+      const { _id, ...publicEntry } = entryDoc;
+      return res.status(201).json({ entry: publicEntry });
     }
 
     const [insertRes] = await pool.query(
@@ -199,22 +198,23 @@ router.post("/history", async (req, res) => {
 router.get("/history", async (req, res) => {
   try {
     const { search = "", subject = "", status = "" } = req.query;
-    if (await studentStore.useSupabase()) {
-      let query = supabase
-        .from("learning_history")
-        .select(HISTORY_COLUMNS)
-        .eq("student_id", req.user.student_id)
-        .order("created_at", { ascending: false })
-        .limit(100);
-      if (subject.trim()) query = query.eq("subject", subject.trim());
-      if (status.trim()) query = query.eq("status", status.trim());
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      const filter = { student_id: Number(req.user.student_id) };
+      if (subject.trim()) filter.subject = subject.trim();
+      if (status.trim()) filter.status = status.trim();
       if (search.trim()) {
-        const s = search.trim();
-        query = query.or(`topic.ilike.%${s}%,subject.ilike.%${s}%`);
+        const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const re = new RegExp(escaped, "i");
+        filter.$or = [{ topic: re }, { subject: re }];
       }
-      const { data: rows, error } = await query;
-      if (error) throw error;
-      return res.json({ history: rows || [] });
+      const rows = await db
+        .collection("learning_history")
+        .find(filter, { projection: { _id: 0 } })
+        .sort({ created_at: -1 })
+        .limit(100)
+        .toArray();
+      return res.json({ history: rows });
     }
 
     const conditions = ["student_id = ?"];
@@ -250,15 +250,16 @@ router.get("/history", async (req, res) => {
 router.get("/performance", async (req, res) => {
   try {
     let rows = [];
-    if (await studentStore.useSupabase()) {
-      const { data, error } = await supabase
-        .from("topic_performance")
-        .select("perf_id, subject, topic, total_attempts, average_score, last_studied")
-        .eq("student_id", req.user.student_id)
-        .order("average_score", { ascending: true })
-        .order("last_studied", { ascending: false });
-      if (error) throw error;
-      rows = data || [];
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      rows = await db
+        .collection("topic_performance")
+        .find(
+          { student_id: Number(req.user.student_id) },
+          { projection: { _id: 0, perf_id: 1, subject: 1, topic: 1, total_attempts: 1, average_score: 1, last_studied: 1 } }
+        )
+        .sort({ average_score: 1, last_studied: -1 })
+        .toArray();
     } else {
       const [dbRows] = await pool.query(
         `SELECT perf_id, subject, topic, total_attempts, average_score, last_studied
@@ -287,15 +288,16 @@ router.get("/performance", async (req, res) => {
 router.get("/weak-topics", async (req, res) => {
   try {
     let perfRows = [];
-    if (await studentStore.useSupabase()) {
-      const { data, error } = await supabase
-        .from("topic_performance")
-        .select("perf_id, subject, topic, total_attempts, average_score, last_studied")
-        .eq("student_id", req.user.student_id)
-        .lt("average_score", 50)
-        .order("average_score", { ascending: true });
-      if (error) throw error;
-      perfRows = data || [];
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      perfRows = await db
+        .collection("topic_performance")
+        .find(
+          { student_id: Number(req.user.student_id), average_score: { $lt: 50 } },
+          { projection: { _id: 0, perf_id: 1, subject: 1, topic: 1, total_attempts: 1, average_score: 1, last_studied: 1 } }
+        )
+        .sort({ average_score: 1 })
+        .toArray();
     } else {
       const [dbRows] = await pool.query(
         `SELECT perf_id, subject, topic, total_attempts, average_score, last_studied
@@ -327,16 +329,14 @@ router.get("/weak-topics", async (req, res) => {
 // 5. Study Tasks CRUD
 router.get("/tasks", async (req, res) => {
   try {
-    if (await studentStore.useSupabase()) {
-      const { data: tasks, error } = await supabase
-        .from("study_tasks")
-        .select("task_id, task_name, subject, topic, due_date, scheduled_time, duration_minutes, priority, completed, created_at")
-        .eq("student_id", req.user.student_id)
-        .order("completed", { ascending: true })
-        .order("due_date", { ascending: true, nullsFirst: false })
-        .order("task_id", { ascending: false });
-      if (error) throw error;
-      return res.json({ tasks: tasks || [] });
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      const tasks = await db
+        .collection("study_tasks")
+        .find({ student_id: Number(req.user.student_id) }, { projection: { _id: 0 } })
+        .sort({ completed: 1, due_date: 1, task_id: -1 })
+        .toArray();
+      return res.json({ tasks });
     }
 
     const [tasks] = await pool.query(
@@ -373,26 +373,25 @@ router.post("/tasks", async (req, res) => {
     const cleanPriority = ["low", "medium", "high"].includes(priority) ? priority : "medium";
     const duration = Math.min(Math.max(Number(duration_minutes) || 30, 5), 480);
 
-    if (await studentStore.useSupabase()) {
-      const { data: task, error } = await supabase
-        .from("study_tasks")
-        .insert([
-          {
-            student_id: req.user.student_id,
-            task_name: task_name.trim(),
-            subject: (subject || "General").trim(),
-            topic: (topic || "").trim() || null,
-            due_date: due_date || null,
-            scheduled_time: (scheduled_time || "").trim() || null,
-            duration_minutes: duration,
-            priority: cleanPriority,
-            completed: false
-          }
-        ])
-        .select("task_id, task_name, subject, topic, due_date, scheduled_time, duration_minutes, priority, completed, created_at")
-        .single();
-      if (error) throw error;
-      return res.status(201).json({ task });
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      const task_id = await getNextSequence(db, "task_id");
+      const taskDoc = {
+        task_id,
+        student_id: Number(req.user.student_id),
+        task_name: task_name.trim(),
+        subject: (subject || "General").trim(),
+        topic: (topic || "").trim() || null,
+        due_date: due_date || null,
+        scheduled_time: (scheduled_time || "").trim() || null,
+        duration_minutes: duration,
+        priority: cleanPriority,
+        completed: false,
+        created_at: new Date()
+      };
+      await db.collection("study_tasks").insertOne(taskDoc);
+      const { _id, ...publicTask } = taskDoc;
+      return res.status(201).json({ task: publicTask });
     }
 
     const [insertRes] = await pool.query(
@@ -427,17 +426,15 @@ router.post("/tasks", async (req, res) => {
 router.patch("/tasks/:id", async (req, res) => {
   try {
     const taskId = Number(req.params.id);
-    const useSb = await studentStore.useSupabase();
+    const useMongoDb = await studentStore.useMongo();
     let existing = [];
-    if (useSb) {
-      const { data, error } = await supabase
-        .from("study_tasks")
-        .select("*")
-        .eq("task_id", taskId)
-        .eq("student_id", req.user.student_id)
-        .limit(1);
-      if (error) throw error;
-      existing = data || [];
+    if (useMongoDb) {
+      const db = await getMongoDb();
+      const doc = await db.collection("study_tasks").findOne(
+        { task_id: taskId, student_id: Number(req.user.student_id) },
+        { projection: { _id: 0 } }
+      );
+      if (doc) existing = [doc];
     } else {
       const [dbRows] = await pool.query(
         "SELECT * FROM study_tasks WHERE task_id = ? AND student_id = ?",
@@ -469,24 +466,24 @@ router.patch("/tasks/:id", async (req, res) => {
     const nextCompleted =
       req.body.completed !== undefined ? Boolean(req.body.completed) : Boolean(cur.completed);
 
-    if (useSb) {
-      const { data: updatedTask, error } = await supabase
-        .from("study_tasks")
-        .update({
-          task_name: nextTitle,
-          subject: nextSubject,
-          topic: nextTopic,
-          due_date: nextDue,
-          scheduled_time: nextTime,
-          duration_minutes: nextDuration,
-          priority: nextPriority,
-          completed: nextCompleted
-        })
-        .eq("task_id", taskId)
-        .eq("student_id", req.user.student_id)
-        .select("task_id, task_name, subject, topic, due_date, scheduled_time, duration_minutes, priority, completed, created_at")
-        .single();
-      if (error) throw error;
+    if (useMongoDb) {
+      const db = await getMongoDb();
+      const updatedTask = await db.collection("study_tasks").findOneAndUpdate(
+        { task_id: taskId, student_id: Number(req.user.student_id) },
+        {
+          $set: {
+            task_name: nextTitle,
+            subject: nextSubject,
+            topic: nextTopic,
+            due_date: nextDue,
+            scheduled_time: nextTime,
+            duration_minutes: nextDuration,
+            priority: nextPriority,
+            completed: nextCompleted
+          }
+        },
+        { returnDocument: "after", projection: { _id: 0 } }
+      );
       return res.json({ task: updatedTask });
     }
 
@@ -524,13 +521,15 @@ router.patch("/tasks/:id", async (req, res) => {
 
 router.delete("/tasks/:id", async (req, res) => {
   try {
-    if (await studentStore.useSupabase()) {
-      const { error } = await supabase
-        .from("study_tasks")
-        .delete()
-        .eq("task_id", Number(req.params.id))
-        .eq("student_id", req.user.student_id);
-      if (error) throw error;
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      const delRes = await db.collection("study_tasks").deleteOne({
+        task_id: Number(req.params.id),
+        student_id: Number(req.user.student_id)
+      });
+      if (delRes.deletedCount === 0) {
+        return res.status(404).json({ error: "Task not found." });
+      }
       return res.json({ deleted: true });
     }
 
@@ -556,28 +555,30 @@ router.get("/analytics", async (req, res) => {
     let perfRows = [];
     let taskRows = [];
 
-    if (await studentStore.useSupabase()) {
-      const [hRes, pRes, tRes] = await Promise.all([
-        supabase
-          .from("learning_history")
-          .select("history_id, subject, topic, study_duration, quiz_score, status, created_at")
-          .eq("student_id", studentId)
-          .order("created_at", { ascending: true }),
-        supabase
-          .from("topic_performance")
-          .select("subject, topic, average_score")
-          .eq("student_id", studentId),
-        supabase.from("study_tasks").select("completed").eq("student_id", studentId)
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      const sid = Number(studentId);
+      const [hRows, pRows, tRows] = await Promise.all([
+        db
+          .collection("learning_history")
+          .find({ student_id: sid }, { projection: { _id: 0, history_id: 1, subject: 1, topic: 1, study_duration: 1, quiz_score: 1, status: 1, created_at: 1 } })
+          .sort({ created_at: 1 })
+          .toArray(),
+        db
+          .collection("topic_performance")
+          .find({ student_id: sid }, { projection: { _id: 0, subject: 1, topic: 1, average_score: 1 } })
+          .toArray(),
+        db
+          .collection("study_tasks")
+          .find({ student_id: sid }, { projection: { _id: 0, completed: 1 } })
+          .toArray()
       ]);
-      if (hRes.error) throw hRes.error;
-      if (pRes.error) throw pRes.error;
-      if (tRes.error) throw tRes.error;
-      historyRows = (hRes.data || []).map((r) => ({
+      historyRows = hRows.map((r) => ({
         ...r,
-        study_date: String(r.created_at || "").slice(0, 10)
+        study_date: r.created_at instanceof Date ? r.created_at.toISOString().slice(0, 10) : String(r.created_at || "").slice(0, 10)
       }));
-      perfRows = pRes.data || [];
-      taskRows = tRes.data || [];
+      perfRows = pRows;
+      taskRows = tRows;
     } else {
       const [[hRows], [pRows], [tRows]] = await Promise.all([
         pool.query(
@@ -694,29 +695,30 @@ router.post("/recommendations", async (req, res) => {
     let pendingTasks = [];
     let recentHistory = [];
 
-    if (await studentStore.useSupabase()) {
-      const [pRes, tRes, hRes] = await Promise.all([
-        supabase
-          .from("topic_performance")
-          .select("subject, topic, average_score")
-          .eq("student_id", studentId)
-          .order("average_score", { ascending: true }),
-        supabase
-          .from("study_tasks")
-          .select("task_name, subject, topic, priority, due_date")
-          .eq("student_id", studentId)
-          .eq("completed", false)
-          .limit(10),
-        supabase
-          .from("learning_history")
-          .select("subject, topic, status, quiz_score")
-          .eq("student_id", studentId)
-          .order("created_at", { ascending: false })
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      const sid = Number(studentId);
+      const [pRows, tRows, hRows] = await Promise.all([
+        db
+          .collection("topic_performance")
+          .find({ student_id: sid }, { projection: { _id: 0, subject: 1, topic: 1, average_score: 1 } })
+          .sort({ average_score: 1 })
+          .toArray(),
+        db
+          .collection("study_tasks")
+          .find({ student_id: sid, completed: false }, { projection: { _id: 0, task_name: 1, subject: 1, topic: 1, priority: 1, due_date: 1 } })
+          .limit(10)
+          .toArray(),
+        db
+          .collection("learning_history")
+          .find({ student_id: sid }, { projection: { _id: 0, subject: 1, topic: 1, status: 1, quiz_score: 1 } })
+          .sort({ created_at: -1 })
           .limit(8)
+          .toArray()
       ]);
-      perfRows = pRes.data || [];
-      pendingTasks = tRes.data || [];
-      recentHistory = hRes.data || [];
+      perfRows = pRows;
+      pendingTasks = tRows;
+      recentHistory = hRows;
     } else {
       const [[pRows], [tRows], [hRows]] = await Promise.all([
         pool.query(

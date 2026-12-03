@@ -43,11 +43,13 @@ function handleDbError(res, error, fallbackMessage) {
     error.code === "ER_ACCESS_DENIED_ERROR" ||
     error.code === "ECONNREFUSED" ||
     error.code === "ER_BAD_DB_ERROR" ||
-    error.code === "ENOTFOUND"
+    error.code === "ENOTFOUND" ||
+    error.name === "MongoServerSelectionError" ||
+    error.name === "MongoNetworkError"
   ) {
     return res.status(503).json({
       error:
-        "Database is not connected. Run backend/supabase_schema.sql in Supabase SQL Editor and add SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, and JWT_SECRET to Vercel Environment Variables (or configure remote MySQL)."
+        "Database is not connected. Add MONGODB_URI and JWT_SECRET to Vercel Environment Variables or backend/.env (or configure MySQL)."
     });
   }
   return res.status(500).json({ error: fallbackMessage });

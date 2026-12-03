@@ -9,7 +9,7 @@ const notesRoutes = require("./routes/notes");
 const memoryRoutes = require("./routes/memory");
 const ieeeRoutes = require("./routes/ieee");
 const pool = require("./config/db");
-const supabase = require("./config/supabase");
+const mongo = require("./config/mongo");
 const studentStore = require("./config/studentStore");
 
 const app = express();
@@ -43,6 +43,12 @@ app.get("/", (req, res) => {
 });
 
 app.get("/api/health", async (req, res) => {
+  let mongodbStatus = "not configured";
+  if (mongo.isConfigured()) {
+    const ready = await studentStore.useMongo();
+    mongodbStatus = ready ? "connected" : "connection failed (check MONGODB_URI / Atlas IP access)";
+  }
+
   let mysqlStatus = "disconnected";
   try {
     await pool.query("SELECT 1");
@@ -51,18 +57,10 @@ app.get("/api/health", async (req, res) => {
     mysqlStatus = "disconnected";
   }
 
-  let supabaseStatus = "not configured";
-  if (supabase) {
-    const ready = await studentStore.useSupabase();
-    supabaseStatus = ready
-      ? "connected (tables ready)"
-      : "reachable (run backend/supabase_schema.sql in Supabase SQL Editor)";
-  }
-
   res.json({
     status: "ok",
-    mysql: mysqlStatus,
-    supabase: supabaseStatus
+    mongodb: mongodbStatus,
+    mysql: mysqlStatus
   });
 });
 

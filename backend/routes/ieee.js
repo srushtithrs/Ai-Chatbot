@@ -1,6 +1,6 @@
 const express = require("express");
 const pool = require("../config/db");
-const supabase = require("../config/supabase");
+const { getMongoDb, getNextSequence } = require("../config/mongo");
 const studentStore = require("../config/studentStore");
 const authMiddleware = require("../middleware/authMiddleware");
 const { getGeminiApiKey, generateWithGemini } = require("../utils/geminiClient");
@@ -281,36 +281,38 @@ router.get("/overview", async (req, res) => {
     let chatHistory = [];
     let projects = [];
 
-    if (await studentStore.useSupabase()) {
-      const [sRes, pRes, cRes, prRes] = await Promise.all([
-        supabase
-          .from("research_search_history")
-          .select("search_id, query_text, category, results_count, source, created_at")
-          .eq("student_id", studentId)
-          .order("created_at", { ascending: false })
-          .limit(12),
-        supabase
-          .from("saved_research_papers")
-          .select("paper_id, external_id, title, authors, publication_name, publication_year, publication_type, subject, abstract_text, doi, ieee_url, access_type, is_demo, created_at")
-          .eq("student_id", studentId)
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("research_chat_history")
-          .select("chat_id, role, mode, language, content, created_at")
-          .eq("student_id", studentId)
-          .order("created_at", { ascending: true })
-          .limit(40),
-        supabase
-          .from("research_projects")
-          .select("project_id, title, domain, problem_statement, technologies, objectives, report_markdown, created_at")
-          .eq("student_id", studentId)
-          .order("created_at", { ascending: false })
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      const sid = Number(studentId);
+      const [sRows, pRows, cRows, prRows] = await Promise.all([
+        db
+          .collection("research_search_history")
+          .find({ student_id: sid }, { projection: { _id: 0 } })
+          .sort({ created_at: -1 })
+          .limit(12)
+          .toArray(),
+        db
+          .collection("saved_research_papers")
+          .find({ student_id: sid }, { projection: { _id: 0 } })
+          .sort({ created_at: -1 })
+          .toArray(),
+        db
+          .collection("research_chat_history")
+          .find({ student_id: sid }, { projection: { _id: 0 } })
+          .sort({ created_at: 1 })
+          .limit(40)
+          .toArray(),
+        db
+          .collection("research_projects")
+          .find({ student_id: sid }, { projection: { _id: 0 } })
+          .sort({ created_at: -1 })
           .limit(10)
+          .toArray()
       ]);
-      searches = sRes.data || [];
-      savedPapers = pRes.data || [];
-      chatHistory = cRes.data || [];
-      projects = prRes.data || [];
+      searches = sRows;
+      savedPapers = pRows;
+      chatHistory = cRows;
+      projects = prRows;
     } else {
       const [[sRows], [pRows], [cRows], [prRows]] = await Promise.all([
         pool.query(
@@ -427,16 +429,18 @@ router.get("/search", async (req, res) => {
       });
     }
 
-    if (await studentStore.useSupabase()) {
-      await supabase.from("research_search_history").insert([
-        {
-          student_id: studentId,
-          query_text: cleanQuery,
-          category: subject || "All",
-          results_count: papers.length,
-          source
-        }
-      ]);
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      const search_id = await getNextSequence(db, "search_id");
+      await db.collection("research_search_history").insertOne({
+        search_id,
+        student_id: Number(studentId),
+        query_text: cleanQuery,
+        category: subject || "All",
+        results_count: papers.length,
+        source,
+        created_at: new Date()
+      });
     } else {
       await pool.query(
         "INSERT INTO research_search_history (student_id, query_text, category, results_count, source) VALUES (?, ?, ?, ?, ?)",
@@ -482,42 +486,47 @@ router.post("/save-paper", async (req, res) => {
     }
 
     const extId = String(externalId || doi || title).slice(0, 120);
-    if (await studentStore.useSupabase()) {
-      const { data: upserted, error: uErr } = await supabase
-        .from("saved_research_papers")
-        .upsert(
-          [
-            {
-              student_id: studentId,
-              external_id: extId,
-              title: String(title).slice(0, 500),
-              authors: String(authors).slice(0, 500),
-              publication_name: String(publicationName).slice(0, 255),
-              publication_year: publicationYear ? Number(publicationYear) : null,
-              publication_type: String(publicationType).slice(0, 80),
-              subject: String(subject).slice(0, 100),
-              abstract_text: String(abstract),
-              doi: String(doi).slice(0, 150),
-              ieee_url: String(ieeeUrl).slice(0, 500),
-              access_type: String(accessType).slice(0, 80),
-              is_demo: Boolean(isDemo)
-            }
-          ],
-          { onConflict: "student_id,external_id", ignoreDuplicates: true }
-        )
-        .select("paper_id");
-      if (uErr) throw uErr;
-      if (upserted && upserted.length > 0) {
-        return res.status(201).json({ saved: true, paperId: upserted[0].paper_id });
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      const sid = Number(studentId);
+      const col = db.collection("saved_research_papers");
+      const existing = await col.findOne(
+        { student_id: sid, external_id: extId },
+        { projection: { _id: 0, paper_id: 1 } }
+      );
+      if (existing) {
+        return res.json({ saved: true, alreadySaved: true, paperId: existing.paper_id });
       }
-      const { data: existing, error: eErr } = await supabase
-        .from("saved_research_papers")
-        .select("paper_id")
-        .eq("student_id", studentId)
-        .eq("external_id", extId)
-        .limit(1);
-      if (eErr) throw eErr;
-      return res.json({ saved: true, alreadySaved: true, paperId: existing?.[0]?.paper_id || null });
+      const paper_id = await getNextSequence(db, "paper_id");
+      try {
+        await col.insertOne({
+          paper_id,
+          student_id: sid,
+          external_id: extId,
+          title: String(title).slice(0, 500),
+          authors: String(authors).slice(0, 500),
+          publication_name: String(publicationName).slice(0, 255),
+          publication_year: publicationYear ? Number(publicationYear) : null,
+          publication_type: String(publicationType).slice(0, 80),
+          subject: String(subject).slice(0, 100),
+          abstract_text: String(abstract),
+          doi: String(doi).slice(0, 150),
+          ieee_url: String(ieeeUrl).slice(0, 500),
+          access_type: String(accessType).slice(0, 80),
+          is_demo: Boolean(isDemo),
+          created_at: new Date()
+        });
+        return res.status(201).json({ saved: true, paperId: paper_id });
+      } catch (err) {
+        if (err.code === 11000) {
+          const dup = await col.findOne(
+            { student_id: sid, external_id: extId },
+            { projection: { _id: 0, paper_id: 1 } }
+          );
+          return res.json({ saved: true, alreadySaved: true, paperId: dup?.paper_id || null });
+        }
+        throw err;
+      }
     }
 
     const [existing] = await pool.query(
@@ -559,13 +568,15 @@ router.post("/save-paper", async (req, res) => {
 
 router.delete("/saved-papers/:paperId", async (req, res) => {
   try {
-    if (await studentStore.useSupabase()) {
-      const { error } = await supabase
-        .from("saved_research_papers")
-        .delete()
-        .eq("paper_id", req.params.paperId)
-        .eq("student_id", req.user.student_id);
-      if (error) throw error;
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      const del = await db.collection("saved_research_papers").deleteOne({
+        paper_id: Number(req.params.paperId),
+        student_id: Number(req.user.student_id)
+      });
+      if (del.deletedCount === 0) {
+        return res.status(404).json({ error: "Saved paper not found." });
+      }
       return res.json({ deleted: true });
     }
 
@@ -622,10 +633,15 @@ Student question: ${cleanMessage}
       reply = `### IEEE Research Assistant (${resolvedMode.toUpperCase()} • ${langLabel})\n\nQuestion: **"${cleanMessage}"**\n\n- Connect \`GEMINI_API_KEY\` in \`backend/.env\` for live multilingual IEEE explanations.\n- You can still use **PDF Upload**, **Citation Generator**, and **Paper Search** right inside this workspace.`;
     }
 
-    if (await studentStore.useSupabase()) {
-      await supabase.from("research_chat_history").insert([
-        { student_id: studentId, role: "user", mode: resolvedMode, language: resolvedLang, content: cleanMessage },
-        { student_id: studentId, role: "assistant", mode: resolvedMode, language: resolvedLang, content: reply }
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      const sid = Number(studentId);
+      const userChatId = await getNextSequence(db, "chat_id");
+      const botChatId = await getNextSequence(db, "chat_id");
+      const now = new Date();
+      await db.collection("research_chat_history").insertMany([
+        { chat_id: userChatId, student_id: sid, role: "user", mode: resolvedMode, language: resolvedLang, content: cleanMessage, created_at: now },
+        { chat_id: botChatId, student_id: sid, role: "assistant", mode: resolvedMode, language: resolvedLang, content: reply, created_at: now }
       ]);
     } else {
       await pool.query(
@@ -643,8 +659,9 @@ Student question: ${cleanMessage}
 
 router.delete("/chat", async (req, res) => {
   try {
-    if (await studentStore.useSupabase()) {
-      await supabase.from("research_chat_history").delete().eq("student_id", req.user.student_id);
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      await db.collection("research_chat_history").deleteMany({ student_id: Number(req.user.student_id) });
       return res.json({ cleared: true });
     }
     await pool.query("DELETE FROM research_chat_history WHERE student_id = ?", [req.user.student_id]);
@@ -976,24 +993,20 @@ CRITICAL ACCURACY RULES:
     }
 
     let projectId = null;
-    if (await studentStore.useSupabase()) {
-      const { data: inserted, error: pErr } = await supabase
-        .from("research_projects")
-        .insert([
-          {
-            student_id: studentId,
-            title: cleanTitle,
-            domain: cleanDomain,
-            problem_statement: cleanProblem,
-            technologies: cleanTech,
-            objectives: cleanObjectives,
-            report_markdown: reportMarkdown
-          }
-        ])
-        .select("project_id")
-        .single();
-      if (pErr) throw pErr;
-      projectId = inserted.project_id;
+    if (await studentStore.useMongo()) {
+      const db = await getMongoDb();
+      projectId = await getNextSequence(db, "project_id");
+      await db.collection("research_projects").insertOne({
+        project_id: projectId,
+        student_id: Number(studentId),
+        title: cleanTitle,
+        domain: cleanDomain,
+        problem_statement: cleanProblem,
+        technologies: cleanTech,
+        objectives: cleanObjectives,
+        report_markdown: reportMarkdown,
+        created_at: new Date()
+      });
     } else {
       const [insertRes] = await pool.query(
         `INSERT INTO research_projects

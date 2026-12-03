@@ -119,7 +119,7 @@ const EXTRA_INFO_ITEMS = [
 const NOTIFICATIONS = [
   "New: Menu & Dashboard now include interactive progress graphs.",
   "Quiz Generator includes built-in practice sets for Python, SQL, Java & Maths.",
-  "MySQL (edubot_ai) & Supabase project connections are active."
+  "MongoDB Atlas & MySQL (edubot_ai) database connections are active."
 ];
 
 function Navbar() {
@@ -335,11 +335,11 @@ function Navbar() {
           </div>
           <div className="info-box-row">
             <Cpu size={13} color="#a855f7" />
-            <span>AI Model: Gemini 2.5 Flash</span>
+            <span>AI Model: Gemini Flash</span>
           </div>
           <div className="info-box-row">
             <Database size={13} color="#22c55e" />
-            <span>DB: MySQL + Supabase</span>
+            <span>DB: MongoDB Atlas</span>
           </div>
           <p className="info-box-tip">
             12 learning modules active. Visit AI Learning Memory or Performance to inspect your progress.
