@@ -1,5 +1,7 @@
 const express = require("express");
 const pool = require("../config/db");
+const supabase = require("../config/supabase");
+const studentStore = require("../config/studentStore");
 const authMiddleware = require("../middleware/authMiddleware");
 
 const router = express.Router();
@@ -71,6 +73,67 @@ router.post("/history", async (req, res) => {
     const effectiveStatus =
       parsedScore !== null && parsedScore < 50 ? "needs_revision" : allowedStatus;
 
+    if (await studentStore.useSupabase()) {
+      const { data: createdEntry, error: hErr } = await supabase
+        .from("learning_history")
+        .insert([
+          {
+            student_id: req.user.student_id,
+            subject: cleanSubject,
+            topic: cleanTopic,
+            study_duration: duration,
+            quiz_score: parsedScore,
+            status: effectiveStatus,
+            difficulty: allowedDiff
+          }
+        ])
+        .select("*")
+        .single();
+      if (hErr) throw hErr;
+
+      if (parsedScore !== null) {
+        const { data: existingPerf, error: pErr } = await supabase
+          .from("topic_performance")
+          .select("perf_id, total_attempts, average_score")
+          .eq("student_id", req.user.student_id)
+          .eq("subject", cleanSubject)
+          .eq("topic", cleanTopic)
+          .limit(1);
+        if (pErr) throw pErr;
+
+        if (!existingPerf || existingPerf.length === 0) {
+          await supabase.from("topic_performance").insert([
+            {
+              student_id: req.user.student_id,
+              subject: cleanSubject,
+              topic: cleanTopic,
+              total_attempts: 1,
+              average_score: parsedScore
+            }
+          ]);
+        } else {
+          const current = existingPerf[0];
+          const nextAttempts = current.total_attempts + 1;
+          const nextAvg = Number(
+            (
+              (Number(current.average_score) * current.total_attempts + parsedScore) /
+              nextAttempts
+            ).toFixed(2)
+          );
+          await supabase
+            .from("topic_performance")
+            .update({
+              total_attempts: nextAttempts,
+              average_score: nextAvg,
+              last_studied: new Date().toISOString()
+            })
+            .eq("perf_id", current.perf_id);
+        }
+      }
+
+      return res.status(201).json({ entry: createdEntry });
+    }
+
     const [insertRes] = await pool.query(
       `INSERT INTO learning_history
         (student_id, subject, topic, study_duration, quiz_score, status, difficulty)
@@ -134,6 +197,24 @@ router.post("/history", async (req, res) => {
 router.get("/history", async (req, res) => {
   try {
     const { search = "", subject = "", status = "" } = req.query;
+    if (await studentStore.useSupabase()) {
+      let query = supabase
+        .from("learning_history")
+        .select("*")
+        .eq("student_id", req.user.student_id)
+        .order("created_at", { ascending: false })
+        .limit(100);
+      if (subject.trim()) query = query.eq("subject", subject.trim());
+      if (status.trim()) query = query.eq("status", status.trim());
+      if (search.trim()) {
+        const s = search.trim();
+        query = query.or(`topic.ilike.%${s}%,subject.ilike.%${s}%`);
+      }
+      const { data: rows, error } = await query;
+      if (error) throw error;
+      return res.json({ history: rows || [] });
+    }
+
     const conditions = ["student_id = ?"];
     const params = [req.user.student_id];
 
@@ -166,13 +247,26 @@ router.get("/history", async (req, res) => {
 // 3. Get topic performance & classification
 router.get("/performance", async (req, res) => {
   try {
-    const [rows] = await pool.query(
-      `SELECT perf_id, subject, topic, total_attempts, average_score, last_studied
-       FROM topic_performance
-       WHERE student_id = ?
-       ORDER BY average_score ASC, last_studied DESC`,
-      [req.user.student_id]
-    );
+    let rows = [];
+    if (await studentStore.useSupabase()) {
+      const { data, error } = await supabase
+        .from("topic_performance")
+        .select("perf_id, subject, topic, total_attempts, average_score, last_studied")
+        .eq("student_id", req.user.student_id)
+        .order("average_score", { ascending: true })
+        .order("last_studied", { ascending: false });
+      if (error) throw error;
+      rows = data || [];
+    } else {
+      const [dbRows] = await pool.query(
+        `SELECT perf_id, subject, topic, total_attempts, average_score, last_studied
+         FROM topic_performance
+         WHERE student_id = ?
+         ORDER BY average_score ASC, last_studied DESC`,
+        [req.user.student_id]
+      );
+      rows = dbRows;
+    }
 
     const topics = rows.map((r) => ({
       ...r,
@@ -190,13 +284,26 @@ router.get("/performance", async (req, res) => {
 // 4. Detect weak topics
 router.get("/weak-topics", async (req, res) => {
   try {
-    const [perfRows] = await pool.query(
-      `SELECT perf_id, subject, topic, total_attempts, average_score, last_studied
-       FROM topic_performance
-       WHERE student_id = ? AND average_score < 50
-       ORDER BY average_score ASC`,
-      [req.user.student_id]
-    );
+    let perfRows = [];
+    if (await studentStore.useSupabase()) {
+      const { data, error } = await supabase
+        .from("topic_performance")
+        .select("perf_id, subject, topic, total_attempts, average_score, last_studied")
+        .eq("student_id", req.user.student_id)
+        .lt("average_score", 50)
+        .order("average_score", { ascending: true });
+      if (error) throw error;
+      perfRows = data || [];
+    } else {
+      const [dbRows] = await pool.query(
+        `SELECT perf_id, subject, topic, total_attempts, average_score, last_studied
+         FROM topic_performance
+         WHERE student_id = ? AND average_score < 50
+         ORDER BY average_score ASC`,
+        [req.user.student_id]
+      );
+      perfRows = dbRows;
+    }
 
     const weakTopics = perfRows.map((row) => ({
       ...row,
@@ -218,6 +325,18 @@ router.get("/weak-topics", async (req, res) => {
 // 5. Study Tasks CRUD
 router.get("/tasks", async (req, res) => {
   try {
+    if (await studentStore.useSupabase()) {
+      const { data: tasks, error } = await supabase
+        .from("study_tasks")
+        .select("task_id, task_name, subject, topic, due_date, scheduled_time, duration_minutes, priority, completed, created_at")
+        .eq("student_id", req.user.student_id)
+        .order("completed", { ascending: true })
+        .order("due_date", { ascending: true, nullsFirst: false })
+        .order("task_id", { ascending: false });
+      if (error) throw error;
+      return res.json({ tasks: tasks || [] });
+    }
+
     const [tasks] = await pool.query(
       `SELECT task_id, task_name, subject, topic, DATE_FORMAT(due_date, '%Y-%m-%d') AS due_date,
               scheduled_time, duration_minutes, priority, completed, created_at
@@ -252,6 +371,28 @@ router.post("/tasks", async (req, res) => {
     const cleanPriority = ["low", "medium", "high"].includes(priority) ? priority : "medium";
     const duration = Math.min(Math.max(Number(duration_minutes) || 30, 5), 480);
 
+    if (await studentStore.useSupabase()) {
+      const { data: task, error } = await supabase
+        .from("study_tasks")
+        .insert([
+          {
+            student_id: req.user.student_id,
+            task_name: task_name.trim(),
+            subject: (subject || "General").trim(),
+            topic: (topic || "").trim() || null,
+            due_date: due_date || null,
+            scheduled_time: (scheduled_time || "").trim() || null,
+            duration_minutes: duration,
+            priority: cleanPriority,
+            completed: false
+          }
+        ])
+        .select("task_id, task_name, subject, topic, due_date, scheduled_time, duration_minutes, priority, completed, created_at")
+        .single();
+      if (error) throw error;
+      return res.status(201).json({ task });
+    }
+
     const [insertRes] = await pool.query(
       `INSERT INTO study_tasks
         (student_id, task_name, subject, topic, due_date, scheduled_time, duration_minutes, priority, completed)
@@ -284,10 +425,24 @@ router.post("/tasks", async (req, res) => {
 router.patch("/tasks/:id", async (req, res) => {
   try {
     const taskId = Number(req.params.id);
-    const [existing] = await pool.query(
-      "SELECT * FROM study_tasks WHERE task_id = ? AND student_id = ?",
-      [taskId, req.user.student_id]
-    );
+    const useSb = await studentStore.useSupabase();
+    let existing = [];
+    if (useSb) {
+      const { data, error } = await supabase
+        .from("study_tasks")
+        .select("*")
+        .eq("task_id", taskId)
+        .eq("student_id", req.user.student_id)
+        .limit(1);
+      if (error) throw error;
+      existing = data || [];
+    } else {
+      const [dbRows] = await pool.query(
+        "SELECT * FROM study_tasks WHERE task_id = ? AND student_id = ?",
+        [taskId, req.user.student_id]
+      );
+      existing = dbRows;
+    }
     if (existing.length === 0) {
       return res.status(404).json({ error: "Task not found." });
     }
@@ -311,6 +466,27 @@ router.patch("/tasks/:id", async (req, res) => {
         : cur.priority;
     const nextCompleted =
       req.body.completed !== undefined ? Boolean(req.body.completed) : Boolean(cur.completed);
+
+    if (useSb) {
+      const { data: updatedTask, error } = await supabase
+        .from("study_tasks")
+        .update({
+          task_name: nextTitle,
+          subject: nextSubject,
+          topic: nextTopic,
+          due_date: nextDue,
+          scheduled_time: nextTime,
+          duration_minutes: nextDuration,
+          priority: nextPriority,
+          completed: nextCompleted
+        })
+        .eq("task_id", taskId)
+        .eq("student_id", req.user.student_id)
+        .select("task_id, task_name, subject, topic, due_date, scheduled_time, duration_minutes, priority, completed, created_at")
+        .single();
+      if (error) throw error;
+      return res.json({ task: updatedTask });
+    }
 
     await pool.query(
       `UPDATE study_tasks
@@ -346,6 +522,16 @@ router.patch("/tasks/:id", async (req, res) => {
 
 router.delete("/tasks/:id", async (req, res) => {
   try {
+    if (await studentStore.useSupabase()) {
+      const { error } = await supabase
+        .from("study_tasks")
+        .delete()
+        .eq("task_id", Number(req.params.id))
+        .eq("student_id", req.user.student_id);
+      if (error) throw error;
+      return res.json({ deleted: true });
+    }
+
     const [del] = await pool.query(
       "DELETE FROM study_tasks WHERE task_id = ? AND student_id = ?",
       [Number(req.params.id), req.user.student_id]
@@ -364,25 +550,52 @@ router.delete("/tasks/:id", async (req, res) => {
 router.get("/analytics", async (req, res) => {
   try {
     const studentId = req.user.student_id;
+    let historyRows = [];
+    let perfRows = [];
+    let taskRows = [];
 
-    const [historyRows] = await pool.query(
-      `SELECT history_id, subject, topic, study_duration, quiz_score, status,
-              DATE_FORMAT(created_at, '%Y-%m-%d') AS study_date, created_at
-       FROM learning_history
-       WHERE student_id = ?
-       ORDER BY created_at ASC`,
-      [studentId]
-    );
-
-    const [perfRows] = await pool.query(
-      "SELECT subject, topic, average_score FROM topic_performance WHERE student_id = ?",
-      [studentId]
-    );
-
-    const [taskRows] = await pool.query(
-      "SELECT completed FROM study_tasks WHERE student_id = ?",
-      [studentId]
-    );
+    if (await studentStore.useSupabase()) {
+      const [hRes, pRes, tRes] = await Promise.all([
+        supabase
+          .from("learning_history")
+          .select("history_id, subject, topic, study_duration, quiz_score, status, created_at")
+          .eq("student_id", studentId)
+          .order("created_at", { ascending: true }),
+        supabase
+          .from("topic_performance")
+          .select("subject, topic, average_score")
+          .eq("student_id", studentId),
+        supabase.from("study_tasks").select("completed").eq("student_id", studentId)
+      ]);
+      if (hRes.error) throw hRes.error;
+      if (pRes.error) throw pRes.error;
+      if (tRes.error) throw tRes.error;
+      historyRows = (hRes.data || []).map((r) => ({
+        ...r,
+        study_date: String(r.created_at || "").slice(0, 10)
+      }));
+      perfRows = pRes.data || [];
+      taskRows = tRes.data || [];
+    } else {
+      const [[hRows], [pRows], [tRows]] = await Promise.all([
+        pool.query(
+          `SELECT history_id, subject, topic, study_duration, quiz_score, status,
+                  DATE_FORMAT(created_at, '%Y-%m-%d') AS study_date, created_at
+           FROM learning_history
+           WHERE student_id = ?
+           ORDER BY created_at ASC`,
+          [studentId]
+        ),
+        pool.query(
+          "SELECT subject, topic, average_score FROM topic_performance WHERE student_id = ?",
+          [studentId]
+        ),
+        pool.query("SELECT completed FROM study_tasks WHERE student_id = ?", [studentId])
+      ]);
+      historyRows = hRows;
+      perfRows = pRows;
+      taskRows = tRows;
+    }
 
     const totalMinutes = historyRows.reduce((sum, r) => sum + (Number(r.study_duration) || 0), 0);
     const totalStudyHours = Number((totalMinutes / 60).toFixed(1));
@@ -475,18 +688,52 @@ router.post("/recommendations", async (req, res) => {
     const studentId = req.user.student_id;
     const { availableMinutes = 60, examNote = "" } = req.body || {};
 
-    const [perfRows] = await pool.query(
-      "SELECT subject, topic, average_score FROM topic_performance WHERE student_id = ? ORDER BY average_score ASC",
-      [studentId]
-    );
-    const [pendingTasks] = await pool.query(
-      "SELECT task_name, subject, topic, priority, DATE_FORMAT(due_date, '%Y-%m-%d') AS due_date FROM study_tasks WHERE student_id = ? AND completed = FALSE LIMIT 10",
-      [studentId]
-    );
-    const [recentHistory] = await pool.query(
-      "SELECT subject, topic, status, quiz_score FROM learning_history WHERE student_id = ? ORDER BY created_at DESC LIMIT 8",
-      [studentId]
-    );
+    let perfRows = [];
+    let pendingTasks = [];
+    let recentHistory = [];
+
+    if (await studentStore.useSupabase()) {
+      const [pRes, tRes, hRes] = await Promise.all([
+        supabase
+          .from("topic_performance")
+          .select("subject, topic, average_score")
+          .eq("student_id", studentId)
+          .order("average_score", { ascending: true }),
+        supabase
+          .from("study_tasks")
+          .select("task_name, subject, topic, priority, due_date")
+          .eq("student_id", studentId)
+          .eq("completed", false)
+          .limit(10),
+        supabase
+          .from("learning_history")
+          .select("subject, topic, status, quiz_score")
+          .eq("student_id", studentId)
+          .order("created_at", { ascending: false })
+          .limit(8)
+      ]);
+      perfRows = pRes.data || [];
+      pendingTasks = tRes.data || [];
+      recentHistory = hRes.data || [];
+    } else {
+      const [[pRows], [tRows], [hRows]] = await Promise.all([
+        pool.query(
+          "SELECT subject, topic, average_score FROM topic_performance WHERE student_id = ? ORDER BY average_score ASC",
+          [studentId]
+        ),
+        pool.query(
+          "SELECT task_name, subject, topic, priority, DATE_FORMAT(due_date, '%Y-%m-%d') AS due_date FROM study_tasks WHERE student_id = ? AND completed = FALSE LIMIT 10",
+          [studentId]
+        ),
+        pool.query(
+          "SELECT subject, topic, status, quiz_score FROM learning_history WHERE student_id = ? ORDER BY created_at DESC LIMIT 8",
+          [studentId]
+        )
+      ]);
+      perfRows = pRows;
+      pendingTasks = tRows;
+      recentHistory = hRows;
+    }
 
     const weak = perfRows.filter((p) => Number(p.average_score) < 50);
     const average = perfRows.filter((p) => Number(p.average_score) >= 50 && Number(p.average_score) < 80);

@@ -42,10 +42,12 @@ function handleDbError(res, error, fallbackMessage) {
   if (
     error.code === "ER_ACCESS_DENIED_ERROR" ||
     error.code === "ECONNREFUSED" ||
-    error.code === "ER_BAD_DB_ERROR"
+    error.code === "ER_BAD_DB_ERROR" ||
+    error.code === "ENOTFOUND"
   ) {
     return res.status(503).json({
-      error: "Database is not connected. Configure Supabase tables or MySQL in backend/.env."
+      error:
+        "Database is not connected. Run backend/supabase_schema.sql in Supabase SQL Editor and add SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, and JWT_SECRET to Vercel Environment Variables (or configure remote MySQL)."
     });
   }
   return res.status(500).json({ error: fallbackMessage });

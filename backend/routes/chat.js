@@ -1,6 +1,8 @@
 const express = require("express");
 const jwt = require("jsonwebtoken");
 const pool = require("../config/db");
+const supabase = require("../config/supabase");
+const studentStore = require("../config/studentStore");
 const authMiddleware = require("../middleware/authMiddleware");
 const { getGeminiApiKey, generateWithGemini } = require("../utils/geminiClient");
 
@@ -202,6 +204,25 @@ async function persistConversation({ studentId, sessionId, question, reply }) {
   if (!studentId) return sessionId || null;
   try {
     let activeSessionId = sessionId;
+    if (await studentStore.useSupabase()) {
+      if (!activeSessionId) {
+        const { data: sessionRow, error: sErr } = await supabase
+          .from("chat_sessions")
+          .insert([{ student_id: studentId, title: question.slice(0, 120) }])
+          .select("session_id")
+          .single();
+        if (sErr) throw sErr;
+        activeSessionId = sessionRow.session_id;
+        chatStats.totalConversations += 1;
+      }
+      const { error: mErr } = await supabase.from("chat_messages").insert([
+        { session_id: activeSessionId, role: "user", content: question },
+        { session_id: activeSessionId, role: "assistant", content: reply }
+      ]);
+      if (mErr) throw mErr;
+      return activeSessionId;
+    }
+
     if (!activeSessionId) {
       const title = question.slice(0, 120);
       const [res] = await pool.query(
@@ -433,6 +454,17 @@ router.post("/translate", async (req, res) => {
 
 router.get("/sessions", authMiddleware, async (req, res) => {
   try {
+    if (await studentStore.useSupabase()) {
+      const { data: sessions, error } = await supabase
+        .from("chat_sessions")
+        .select("session_id, title, created_at")
+        .eq("student_id", req.user.student_id)
+        .order("created_at", { ascending: false })
+        .limit(20);
+      if (error) throw error;
+      return res.json({ sessions: sessions || [] });
+    }
+
     const [sessions] = await pool.query(
       "SELECT session_id, title, created_at FROM chat_sessions WHERE student_id = ? ORDER BY created_at DESC LIMIT 20",
       [req.user.student_id]
@@ -446,6 +478,34 @@ router.get("/sessions", authMiddleware, async (req, res) => {
 
 router.get("/sessions/:id", authMiddleware, async (req, res) => {
   try {
+    if (await studentStore.useSupabase()) {
+      const { data: owned, error: oErr } = await supabase
+        .from("chat_sessions")
+        .select("session_id, title")
+        .eq("session_id", req.params.id)
+        .eq("student_id", req.user.student_id)
+        .limit(1);
+      if (oErr) throw oErr;
+      if (!owned || owned.length === 0) {
+        return res.status(404).json({ error: "Conversation not found." });
+      }
+      const { data: msgs, error: mErr } = await supabase
+        .from("chat_messages")
+        .select("message_id, role, content, created_at")
+        .eq("session_id", req.params.id)
+        .order("message_id", { ascending: true });
+      if (mErr) throw mErr;
+      return res.json({
+        session: owned[0],
+        messages: (msgs || []).map((m) => ({
+          message_id: m.message_id,
+          role: m.role,
+          text: m.content,
+          created_at: m.created_at
+        }))
+      });
+    }
+
     const [owned] = await pool.query(
       "SELECT session_id, title FROM chat_sessions WHERE session_id = ? AND student_id = ?",
       [req.params.id, req.user.student_id]
@@ -466,6 +526,16 @@ router.get("/sessions/:id", authMiddleware, async (req, res) => {
 
 router.delete("/sessions/:id", authMiddleware, async (req, res) => {
   try {
+    if (await studentStore.useSupabase()) {
+      const { error } = await supabase
+        .from("chat_sessions")
+        .delete()
+        .eq("session_id", req.params.id)
+        .eq("student_id", req.user.student_id);
+      if (error) throw error;
+      return res.json({ deleted: true });
+    }
+
     await pool.query(
       "DELETE FROM chat_sessions WHERE session_id = ? AND student_id = ?",
       [req.params.id, req.user.student_id]

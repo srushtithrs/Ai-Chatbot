@@ -1,5 +1,7 @@
 const express = require("express");
 const pool = require("../config/db");
+const supabase = require("../config/supabase");
+const studentStore = require("../config/studentStore");
 const authMiddleware = require("../middleware/authMiddleware");
 
 const router = express.Router();
@@ -223,6 +225,15 @@ function extractQuestionsJson(rawText) {
 
 router.get("/", async (req, res) => {
   try {
+    if (await studentStore.useSupabase()) {
+      const { data: quizzes, error } = await supabase
+        .from("quizzes")
+        .select("quiz_id, title, subject, difficulty, created_at")
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      return res.json({ quizzes: quizzes || [] });
+    }
+
     const [quizzes] = await pool.query(
       "SELECT quiz_id, title, subject, difficulty, created_at FROM quizzes ORDER BY created_at DESC"
     );
@@ -290,6 +301,16 @@ router.post("/generate", async (req, res) => {
 router.post("/results", authMiddleware, async (req, res) => {
   try {
     const { quiz_id, score, total_marks } = req.body;
+    if (await studentStore.useSupabase()) {
+      const { data, error } = await supabase
+        .from("quiz_results")
+        .insert([{ student_id: req.user.student_id, quiz_id, score, total_marks }])
+        .select("result_id")
+        .single();
+      if (error) throw error;
+      return res.status(201).json({ result_id: data.result_id });
+    }
+
     const [result] = await pool.query(
       "INSERT INTO quiz_results (student_id, quiz_id, score, total_marks) VALUES (?, ?, ?, ?)",
       [req.user.student_id, quiz_id, score, total_marks]

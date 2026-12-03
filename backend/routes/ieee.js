@@ -1,5 +1,7 @@
 const express = require("express");
 const pool = require("../config/db");
+const supabase = require("../config/supabase");
+const studentStore = require("../config/studentStore");
 const authMiddleware = require("../middleware/authMiddleware");
 const { getGeminiApiKey, generateWithGemini } = require("../utils/geminiClient");
 
@@ -274,24 +276,65 @@ function filterDemoPapers({ querytext, year, author, subject, publicationType })
 router.get("/overview", async (req, res) => {
   try {
     const studentId = req.user.student_id;
-    const [[searches], [savedPapers], [chatHistory], [projects]] = await Promise.all([
-      pool.query(
-        "SELECT search_id, query_text, category, results_count, source, created_at FROM research_search_history WHERE student_id = ? ORDER BY created_at DESC LIMIT 12",
-        [studentId]
-      ),
-      pool.query(
-        "SELECT paper_id, external_id, title, authors, publication_name, publication_year, publication_type, subject, abstract_text, doi, ieee_url, access_type, is_demo, created_at FROM saved_research_papers WHERE student_id = ? ORDER BY created_at DESC",
-        [studentId]
-      ),
-      pool.query(
-        "SELECT chat_id, role, mode, language, content, created_at FROM research_chat_history WHERE student_id = ? ORDER BY created_at ASC LIMIT 40",
-        [studentId]
-      ),
-      pool.query(
-        "SELECT project_id, title, domain, problem_statement, technologies, objectives, report_markdown, created_at FROM research_projects WHERE student_id = ? ORDER BY created_at DESC LIMIT 10",
-        [studentId]
-      )
-    ]);
+    let searches = [];
+    let savedPapers = [];
+    let chatHistory = [];
+    let projects = [];
+
+    if (await studentStore.useSupabase()) {
+      const [sRes, pRes, cRes, prRes] = await Promise.all([
+        supabase
+          .from("research_search_history")
+          .select("search_id, query_text, category, results_count, source, created_at")
+          .eq("student_id", studentId)
+          .order("created_at", { ascending: false })
+          .limit(12),
+        supabase
+          .from("saved_research_papers")
+          .select("paper_id, external_id, title, authors, publication_name, publication_year, publication_type, subject, abstract_text, doi, ieee_url, access_type, is_demo, created_at")
+          .eq("student_id", studentId)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("research_chat_history")
+          .select("chat_id, role, mode, language, content, created_at")
+          .eq("student_id", studentId)
+          .order("created_at", { ascending: true })
+          .limit(40),
+        supabase
+          .from("research_projects")
+          .select("project_id, title, domain, problem_statement, technologies, objectives, report_markdown, created_at")
+          .eq("student_id", studentId)
+          .order("created_at", { ascending: false })
+          .limit(10)
+      ]);
+      searches = sRes.data || [];
+      savedPapers = pRes.data || [];
+      chatHistory = cRes.data || [];
+      projects = prRes.data || [];
+    } else {
+      const [[sRows], [pRows], [cRows], [prRows]] = await Promise.all([
+        pool.query(
+          "SELECT search_id, query_text, category, results_count, source, created_at FROM research_search_history WHERE student_id = ? ORDER BY created_at DESC LIMIT 12",
+          [studentId]
+        ),
+        pool.query(
+          "SELECT paper_id, external_id, title, authors, publication_name, publication_year, publication_type, subject, abstract_text, doi, ieee_url, access_type, is_demo, created_at FROM saved_research_papers WHERE student_id = ? ORDER BY created_at DESC",
+          [studentId]
+        ),
+        pool.query(
+          "SELECT chat_id, role, mode, language, content, created_at FROM research_chat_history WHERE student_id = ? ORDER BY created_at ASC LIMIT 40",
+          [studentId]
+        ),
+        pool.query(
+          "SELECT project_id, title, domain, problem_statement, technologies, objectives, report_markdown, created_at FROM research_projects WHERE student_id = ? ORDER BY created_at DESC LIMIT 10",
+          [studentId]
+        )
+      ]);
+      searches = sRows;
+      savedPapers = pRows;
+      chatHistory = cRows;
+      projects = prRows;
+    }
 
     res.json({
       ieeeConfigured: Boolean(getIeeeApiKey()),
@@ -384,10 +427,22 @@ router.get("/search", async (req, res) => {
       });
     }
 
-    await pool.query(
-      "INSERT INTO research_search_history (student_id, query_text, category, results_count, source) VALUES (?, ?, ?, ?, ?)",
-      [studentId, cleanQuery, subject || "All", papers.length, source]
-    );
+    if (await studentStore.useSupabase()) {
+      await supabase.from("research_search_history").insert([
+        {
+          student_id: studentId,
+          query_text: cleanQuery,
+          category: subject || "All",
+          results_count: papers.length,
+          source
+        }
+      ]);
+    } else {
+      await pool.query(
+        "INSERT INTO research_search_history (student_id, query_text, category, results_count, source) VALUES (?, ?, ?, ?, ?)",
+        [studentId, cleanQuery, subject || "All", papers.length, source]
+      );
+    }
 
     res.json({
       query: cleanQuery,
@@ -427,6 +482,42 @@ router.post("/save-paper", async (req, res) => {
     }
 
     const extId = String(externalId || doi || title).slice(0, 120);
+    if (await studentStore.useSupabase()) {
+      const { data: existing, error: eErr } = await supabase
+        .from("saved_research_papers")
+        .select("paper_id")
+        .eq("student_id", studentId)
+        .eq("external_id", extId)
+        .limit(1);
+      if (eErr) throw eErr;
+      if (existing && existing.length > 0) {
+        return res.json({ saved: true, alreadySaved: true, paperId: existing[0].paper_id });
+      }
+      const { data: created, error: cErr } = await supabase
+        .from("saved_research_papers")
+        .insert([
+          {
+            student_id: studentId,
+            external_id: extId,
+            title: String(title).slice(0, 500),
+            authors: String(authors).slice(0, 500),
+            publication_name: String(publicationName).slice(0, 255),
+            publication_year: publicationYear ? Number(publicationYear) : null,
+            publication_type: String(publicationType).slice(0, 80),
+            subject: String(subject).slice(0, 100),
+            abstract_text: String(abstract),
+            doi: String(doi).slice(0, 150),
+            ieee_url: String(ieeeUrl).slice(0, 500),
+            access_type: String(accessType).slice(0, 80),
+            is_demo: Boolean(isDemo)
+          }
+        ])
+        .select("paper_id")
+        .single();
+      if (cErr) throw cErr;
+      return res.status(201).json({ saved: true, paperId: created.paper_id });
+    }
+
     const [existing] = await pool.query(
       "SELECT paper_id FROM saved_research_papers WHERE student_id = ? AND external_id = ? LIMIT 1",
       [studentId, extId]
@@ -466,6 +557,16 @@ router.post("/save-paper", async (req, res) => {
 
 router.delete("/saved-papers/:paperId", async (req, res) => {
   try {
+    if (await studentStore.useSupabase()) {
+      const { error } = await supabase
+        .from("saved_research_papers")
+        .delete()
+        .eq("paper_id", req.params.paperId)
+        .eq("student_id", req.user.student_id);
+      if (error) throw error;
+      return res.json({ deleted: true });
+    }
+
     const [result] = await pool.query(
       "DELETE FROM saved_research_papers WHERE paper_id = ? AND student_id = ?",
       [req.params.paperId, req.user.student_id]
@@ -519,10 +620,17 @@ Student question: ${cleanMessage}
       reply = `### IEEE Research Assistant (${resolvedMode.toUpperCase()} • ${langLabel})\n\nQuestion: **"${cleanMessage}"**\n\n- Connect \`GEMINI_API_KEY\` in \`backend/.env\` for live multilingual IEEE explanations.\n- You can still use **PDF Upload**, **Citation Generator**, and **Paper Search** right inside this workspace.`;
     }
 
-    await pool.query(
-      "INSERT INTO research_chat_history (student_id, role, mode, language, content) VALUES (?, 'user', ?, ?, ?), (?, 'assistant', ?, ?, ?)",
-      [studentId, resolvedMode, resolvedLang, cleanMessage, studentId, resolvedMode, resolvedLang, reply]
-    );
+    if (await studentStore.useSupabase()) {
+      await supabase.from("research_chat_history").insert([
+        { student_id: studentId, role: "user", mode: resolvedMode, language: resolvedLang, content: cleanMessage },
+        { student_id: studentId, role: "assistant", mode: resolvedMode, language: resolvedLang, content: reply }
+      ]);
+    } else {
+      await pool.query(
+        "INSERT INTO research_chat_history (student_id, role, mode, language, content) VALUES (?, 'user', ?, ?, ?), (?, 'assistant', ?, ?, ?)",
+        [studentId, resolvedMode, resolvedLang, cleanMessage, studentId, resolvedMode, resolvedLang, reply]
+      );
+    }
 
     res.json({ reply, source, mode: resolvedMode, language: resolvedLang });
   } catch (error) {
@@ -533,6 +641,10 @@ Student question: ${cleanMessage}
 
 router.delete("/chat", async (req, res) => {
   try {
+    if (await studentStore.useSupabase()) {
+      await supabase.from("research_chat_history").delete().eq("student_id", req.user.student_id);
+      return res.json({ cleared: true });
+    }
     await pool.query("DELETE FROM research_chat_history WHERE student_id = ?", [req.user.student_id]);
     res.json({ cleared: true });
   } catch (error) {
@@ -861,15 +973,37 @@ CRITICAL ACCURACY RULES:
       reportMarkdown = `> **AI-GENERATED DRAFT** — Review and insert your verified metrics and references before submission.\n\n# ${cleanTitle}\n\n## Abstract\nDraft IEEE summary for **${cleanTitle}** in **${cleanDomain}** addressing: ${cleanProblem}\n\n## Keywords\n${cleanDomain}, ${cleanTech}\n\n## Introduction\nOverview of ${cleanDomain} background and motivation.\n\n## Problem Statement\n${cleanProblem}\n\n## Existing System\nLimitations of current baseline approaches.\n\n## Proposed System\nProposed solution built using ${cleanTech}.\n\n## Methodology\n1. Requirement analysis\n2. Module design\n3. Implementation using ${cleanTech}\n4. Validation\n\n## System Architecture\nFrontend UI -> Backend API -> Database & Model Layer.\n\n## Results and Discussion\n*[Insert your observed experimental measurements, tables, and screenshots here.]*\n\n## Conclusion\nSummary of how the proposed system satisfies objectives: ${cleanObjectives}\n\n## Future Enhancement\nScalability, security hardening, and extended evaluation.\n\n## References\n[1] *Insert verified IEEE Xplore citation here.*`;
     }
 
-    const [insertRes] = await pool.query(
-      `INSERT INTO research_projects
-       (student_id, title, domain, problem_statement, technologies, objectives, report_markdown)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [studentId, cleanTitle, cleanDomain, cleanProblem, cleanTech, cleanObjectives, reportMarkdown]
-    );
+    let projectId = null;
+    if (await studentStore.useSupabase()) {
+      const { data: inserted, error: pErr } = await supabase
+        .from("research_projects")
+        .insert([
+          {
+            student_id: studentId,
+            title: cleanTitle,
+            domain: cleanDomain,
+            problem_statement: cleanProblem,
+            technologies: cleanTech,
+            objectives: cleanObjectives,
+            report_markdown: reportMarkdown
+          }
+        ])
+        .select("project_id")
+        .single();
+      if (pErr) throw pErr;
+      projectId = inserted.project_id;
+    } else {
+      const [insertRes] = await pool.query(
+        `INSERT INTO research_projects
+         (student_id, title, domain, problem_statement, technologies, objectives, report_markdown)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [studentId, cleanTitle, cleanDomain, cleanProblem, cleanTech, cleanObjectives, reportMarkdown]
+      );
+      projectId = insertRes.insertId;
+    }
 
     res.status(201).json({
-      projectId: insertRes.insertId,
+      projectId,
       title: cleanTitle,
       source,
       isDraft: true,
